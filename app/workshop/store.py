@@ -377,13 +377,20 @@ def get_consent(user_id: int, resource_link_id: str, consumer_guid: str):
 
 
 def save_consent(user_id: int, resource_link_id: str, consumer_guid: str, version: str) -> None:
+    now = now_iso()
     with get_conn() as conn:
         conn.execute(
             """INSERT INTO consent (user_id, resource_link_id, consumer_guid, version, accepted, decided_at)
                VALUES (?, ?, ?, ?, 1, ?)
                ON CONFLICT (user_id, resource_link_id, consumer_guid) DO UPDATE SET
                  version = excluded.version, accepted = 1, decided_at = excluded.decided_at""",
-            (user_id, resource_link_id, consumer_guid, version, now_iso()),
+            (user_id, resource_link_id, consumer_guid, version, now),
+        )
+        # The history of decisions (migration 7, X13).
+        conn.execute(
+            """INSERT INTO consent_log (user_id, resource_link_id, consumer_guid, version, action, at)
+               VALUES (?, ?, ?, ?, 'accepted', ?)""",
+            (user_id, resource_link_id, consumer_guid, version, now),
         )
 
 

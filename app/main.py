@@ -10,12 +10,14 @@ Request lifecycle (see docs/anatomy.md):
 import asyncio
 import logging
 import os
+import re
 
 import anyio
 
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import MutableHeaders
 
 from . import auth, db, settings_store
 from .routers import lti_launch, instructor, admin, workshop
@@ -26,9 +28,57 @@ WORKSHOP_SPA = os.getenv("WORKSHOP_SPA_DIR", "frontend/build")
 
 app = FastAPI(title="lamb-tool-template", docs_url=None, redoc_url=None)
 
+# --- session tokens out of logs and referrers (X10) ---------------------------------
+# The LTI launch redirects with ?session=<token> (the template's iframe-safe
+# fallback), and the teacher pages link with it. Possession of the token is
+# the session, so it must not be written to the access log nor sent to
+# another site in a Referer header.
+_SESSION_IN_URL = re.compile(r"((?:^|[?&])session=)[^&\s]*")
+
+
+class HideSessionTokens(logging.Filter):
+    """uvicorn's access log line carries the path with its query."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple):
+            record.args = tuple(_SESSION_IN_URL.sub(r"\1[hidden]", a) if isinstance(a, str) else a
+                                for a in record.args)
+        return True
+
+
+def hide_session_tokens() -> None:
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, HideSessionTokens) for f in access.filters):
+        access.addFilter(HideSessionTokens())
+
+
+hide_session_tokens()
+
+
+class NoReferrer:
+    """Referrer-Policy: no-referrer on every response. Plain ASGI, so the
+    chat stream still sees the client go away (T21)."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.inner(scope, receive, send)
+
+        async def send_with_policy(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).setdefault("Referrer-Policy", "no-referrer")
+            await send(message)
+        await self.inner(scope, receive, send_with_policy)
+
+
+app.add_middleware(NoReferrer)
+
 
 @app.on_event("startup")
 def _startup() -> None:
+    hide_session_tokens()  # again, in case logging was configured after import
     db.init_db()
     # First-boot convenience: seed runtime settings from the environment if
     # present. Once set via /admin, stored values win. See settings_store.
@@ -56,8 +106,7 @@ async def _start_retention() -> None:
     async def daily():
         while True:
             try:
-                await asyncio.to_thread(retention.empty_kb_trash)
-                await asyncio.to_thread(retention.sweep)
+                await asyncio.to_thread(retention.daily)
             except Exception:  # a failed sweep must not stop the next one
                 logging.getLogger("workshop.retention").exception("retention sweep failed")
             await asyncio.sleep(24 * 3600)

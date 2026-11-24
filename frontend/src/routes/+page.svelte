@@ -33,7 +33,7 @@
 	import ConsentNotice from '$lib/components/ConsentNotice.svelte';
 	import { answeredPairs, messagesFromTurns } from '$lib/components/logic/chatMessages.js';
 	import { sendWorkshopChat } from '$lib/services/workshopChatService.js';
-	import { createWorkshopApi, SESSION_EXPIRED } from '$lib/services/workshopApi.js';
+	import { createWorkshopApi, SESSION_EXPIRED, takeSession } from '$lib/services/workshopApi.js';
 
 	/** Wait this long after the last edit before saving and refreshing the preview. */
 	const PREVIEW_DEBOUNCE_MS = 600;
@@ -56,6 +56,9 @@
 	let probing = $state(false);
 	let evaluating = $state(false);
 	let accepting = $state(false);
+	/** Deleting the student's work (X8): false, 'confirm' (asked) or 'deleting'. */
+	/** @type {false | 'confirm' | 'deleting'} */ let deletingWork = $state(false);
+	let workDeleted = $state(false);
 	/** Step 6: the latest formative feedback, or null. */
 	/** @type {any | null} */ let evaluation = $state(null);
 	/** Step 3: the latest test question and what it retrieved. */
@@ -185,8 +188,8 @@
 	}
 
 	onMount(async () => {
-		const params = new URLSearchParams(window.location.search);
-		const session = params.get('session') || '';
+		// Off the address bar, kept by the tab (X10).
+		const session = takeSession({ location: window.location, history: window.history, storage: window.sessionStorage });
 		if (!session) {
 			error = $_('workshop.missingSession', {
 				default: 'Missing session. Open this activity from your course page.'
@@ -197,19 +200,47 @@
 		}
 		api = createWorkshopApi({ session });
 		try {
-			server = await api.state();
-			formStore = createWorkshopFormState(server);
-			form = formStore.form;
-			setKb(server.kb);
-			conversation = server.conversation || 0;
-			evaluation = server.feedback || null;
-			chatMessages = messagesFromTurns(server.turns);
+			await load();
 		} catch (/** @type {any} */ e) {
 			fail(e, 'Could not load the workshop.');
 		} finally {
 			loading = false;
 		}
 	});
+
+	/** Everything the page shows, from the server. */
+	async function load() {
+		if (!api) return;
+		server = await api.state();
+		formStore = createWorkshopFormState(server);
+		form = formStore.form;
+		reflectionLoaded = false;
+		setKb(server.kb);
+		conversation = server.conversation || 0;
+		evaluation = server.feedback || null;
+		chatMessages = messagesFromTurns(server.turns);
+		obsData = null;
+		obsRequest = null;
+		toolEvents = [];
+		probe = null;
+		shownTurn = null;
+	}
+
+	/** The student deletes their work in this activity (X8); the notice comes back. */
+	async function handleDeleteWork() {
+		if (!api || deletingWork === 'deleting') return;
+		deletingWork = 'deleting';
+		clearError();
+		try {
+			await api.deleteMyWork();
+			await load();
+			workDeleted = true;
+		} catch (/** @type {any} */ e) {
+			fail(e, 'Could not delete your work.');
+		} finally {
+			deletingWork = false;
+		}
+	}
 
 	/** Nothing is stored or sent before the student accepts the notice. */
 	const consented = $derived(!!server?.consent?.accepted);
@@ -644,7 +675,18 @@
 			{/if}
 		</div>
 	{:else if !consented}
-		<ConsentNotice consent={server.consent} onAccept={handleAccept} {accepting} />
+		{#if workDeleted}
+			<p class="max-w-2xl mx-auto mb-4 border rounded p-3 bg-green-50 text-green-800 text-sm" data-testid="work-deleted">
+				{$_('workshop.deletedMyWork', { default: 'Your work in this activity was deleted.' })}
+			</p>
+		{/if}
+		<ConsentNotice
+			consent={server.consent}
+			onAccept={handleAccept}
+			{accepting}
+			onDelete={handleDeleteWork}
+			deleting={deletingWork === 'deleting'}
+		/>
 		{#if error}
 			<p class="mt-4 text-center text-sm text-red-700">{error}</p>
 		{/if}
@@ -899,5 +941,29 @@
 				/>
 			</aside>
 		</div>
+
+		<!-- The student's own data (X8): delete it, which also withdraws the answer to the notice -->
+		<footer class="mt-6 border-t pt-3 text-xs text-gray-500" data-testid="my-data">
+			{#if deletingWork === false}
+				<button class="underline hover:text-red-700" onclick={() => (deletingWork = 'confirm')} data-testid="delete-my-work">
+					{$_('workshop.deleteMyWork', { default: 'Delete my work in this activity' })}
+				</button>
+			{:else}
+				<div class="max-w-2xl border rounded p-3 bg-red-50 text-red-800 space-y-2" data-testid="delete-my-work-confirm">
+					<p>{$_('workshop.deleteMyWorkConfirm', { default: 'This deletes your assistant, your document and its knowledge base, your conversations, your reflection and your feedback in this activity, and your answer to the notice. It cannot be undone.' })}</p>
+					<div class="flex gap-2">
+						<button
+							class="px-3 py-1 rounded bg-red-600 text-white disabled:opacity-50"
+							disabled={deletingWork === 'deleting'}
+							onclick={handleDeleteWork}
+							data-testid="delete-my-work-yes"
+						>{$_('workshop.deleteMyWorkYes', { default: 'Delete it' })}</button>
+						<button class="px-3 py-1 rounded border bg-white" onclick={() => (deletingWork = false)}>
+							{$_('workshop.cancel', { default: 'Cancel' })}
+						</button>
+					</div>
+				</div>
+			{/if}
+		</footer>
 	{/if}
 </div>

@@ -282,6 +282,23 @@ INSERT OR IGNORE INTO instructors (user_id, resource_link_id, consumer_guid, fir
     SELECT user_id, resource_link_id, consumer_guid, MIN(created_at) FROM sessions
     WHERE is_instructor = 1 GROUP BY user_id, resource_link_id, consumer_guid;
 """,
+    7: """
+-- Every consent decision, not only the latest (X13). `consent` keeps the
+-- current state; this keeps the history while the student's work is kept,
+-- and goes with it (retention.purge_student).
+CREATE TABLE IF NOT EXISTS consent_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    resource_link_id TEXT NOT NULL,
+    consumer_guid TEXT NOT NULL DEFAULT '',
+    version TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('accepted')),
+    at TEXT NOT NULL
+);
+INSERT INTO consent_log (user_id, resource_link_id, consumer_guid, version, action, at)
+    SELECT user_id, resource_link_id, consumer_guid, version, 'accepted', decided_at
+    FROM consent WHERE accepted = 1;
+""",
 }
 
 

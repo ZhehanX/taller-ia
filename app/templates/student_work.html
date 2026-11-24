@@ -28,7 +28,29 @@
   </section>
 
   <section class="card">
+    <h2>Delete this student's data</h2>
+    <p class="muted">At the student's or a parent's request: their work in this activity
+       (assistant, document and its knowledge base, conversations, reflection, feedback),
+       their enrollment and the grade saved here. The LMS keeps the grades it has received.</p>
+    <button id="delete-student">Delete this student's data</button>
+    <p id="delete-result" class="error" hidden></p>
+  </section>
+
+  <section class="card">
     <h2>The work, as the feedback reads it</h2>
     <pre style="white-space: pre-wrap">{{ transcript }}</pre>
   </section>
+
+  <script>
+    const token = {{ session_token|tojson }};
+    document.getElementById('delete-student').addEventListener('click', async () => {
+      if (!confirm('Delete all the data of this student in this activity? This cannot be undone.')) return;
+      const res = await fetch({{ ('/dashboard/student/' ~ person.user_id ~ '/delete')|tojson }}, {
+        method: 'POST', credentials: 'omit', headers: { 'X-Session-Token': token } });
+      if (res.ok) { window.location = '/dashboard?session=' + encodeURIComponent(token); return; }
+      const out = document.getElementById('delete-result');
+      out.textContent = 'Could not delete (' + res.status + ').';
+      out.hidden = false;
+    });
+  </script>
 {% endblock %}

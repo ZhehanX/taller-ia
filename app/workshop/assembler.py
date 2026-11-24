@@ -50,6 +50,10 @@ LABELS = {
     "excerpt_separator": "\n\n",
     "question": "\n\nQuestion:\n",
     "result_elided": '<tool_result name="{name}">[Earlier result left out to make room.]</tool_result>',
+    # What stands in a stored request for the text of a document the student
+    # removed (retention.forget_document, X8).
+    "removed": "[Removed: the student deleted this document.]",
+    "result_removed": '<tool_result name="{name}">[Removed: the student deleted this document.]</tool_result>',
 }
 
 

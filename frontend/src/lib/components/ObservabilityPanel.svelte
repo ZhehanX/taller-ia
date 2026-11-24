@@ -393,6 +393,12 @@
 			</section>
 		{/if}
 
+		{#if current?.redacted}
+			<!-- The student removed the document after this request (X8, T24) -->
+			<p class="text-xs text-gray-700 bg-gray-50 border border-gray-200 rounded px-2 py-1" data-testid="panel-redacted">
+				{$_('workshop.panelRedacted', { default: 'You removed the document after this request: its text in the request was deleted, so this is not exactly what was sent. The sizes are those of what was sent.' })}
+			</p>
+		{/if}
 		{#if docInContext?.truncated}
 			<p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded px-2 py-1" data-testid="panel-document-truncated">
 				{$_('workshop.documentTruncated', {

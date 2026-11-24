@@ -49,7 +49,9 @@ logger = logging.getLogger("workshop")
 DEFAULT_CONTEXT_TOKENS = 32768
 # Version of the consent notice (frontend workshop.consent_* strings). Bump it
 # when what students are told changes materially, so they are asked again.
-CONSENT_VERSION = "taller-ia-2026-10-24"  # T15: the document also goes to the kb-server
+# 2026-11-24 (T24): removing the document also removes it from the stored
+# requests; the student can delete their work; name and email are stored.
+CONSENT_VERSION = "taller-ia-2026-11-24"
 MAX_TOOL_ROUNDS = 3
 # Every call format starts with this ("<tool name=" and "<tool_call>").
 CALL_MARKER = "<tool"

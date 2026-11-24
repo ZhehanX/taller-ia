@@ -1,6 +1,6 @@
 // src/lib/services/workshopApi.test.js
 import { describe, test, expect, vi } from 'vitest';
-import { createWorkshopApi, SESSION_EXPIRED, WorkshopApiError } from './workshopApi.js';
+import { takeSession, SESSION_KEY, createWorkshopApi, SESSION_EXPIRED, WorkshopApiError } from './workshopApi.js';
 
 /** @param {number} status @param {any} body */
 function response(status, body) {
@@ -90,5 +90,41 @@ describe('newConversation', () => {
 		expect(await api.newConversation()).toEqual({ conversation: 1 });
 		const [url, init] = /** @type {any} */ (fetchImpl.mock.calls[0]);
 		expect([init.method, url]).toEqual(['POST', '/workshop/api/conversation/new']);
+	});
+});
+
+describe('takeSession (X10)', () => {
+	/** @param {string} search */
+	function env(search, stored = '') {
+		const store = new Map(stored ? [[SESSION_KEY, stored]] : []);
+		/** @type {string[]} */
+		const calls = [];
+		return {
+			location: /** @type {any} */ ({ search, pathname: '/workshop/', hash: '' }),
+			history: /** @type {any} */ ({ state: null, replaceState: (/** @type {any[]} */ ...a) => calls.push(a[2]) }),
+			storage: /** @type {any} */ ({ getItem: (/** @type {string} */ k) => store.get(k) ?? null,
+				setItem: (/** @type {string} */ k, /** @type {string} */ v) => store.set(k, v) }),
+			store, calls
+		};
+	}
+
+	test('the token leaves the address bar and stays with the tab', () => {
+		const e = env('?session=tok123&lang=ca-ES');
+		expect(takeSession(e)).toBe('tok123');
+		expect(e.calls).toEqual(['/workshop/?lang=ca-ES']);
+		expect(e.store.get(SESSION_KEY)).toBe('tok123');
+	});
+
+	test('a reload reads it back', () => {
+		const e = env('?lang=ca-ES', 'tok123');
+		expect(takeSession(e)).toBe('tok123');
+		expect(e.calls).toEqual([]);
+	});
+
+	test('a new launch in the same tab replaces it', () => {
+		const e = env('?session=new', 'old');
+		expect(takeSession(e)).toBe('new');
+		expect(e.store.get(SESSION_KEY)).toBe('new');
+		expect(e.calls).toEqual(['/workshop/']);
 	});
 });

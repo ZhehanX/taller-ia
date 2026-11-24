@@ -54,7 +54,11 @@ def state(request: Request):
         "limits": {"document_bytes": documents.MAX_BYTES, "document_types": documents.ACCEPTED},
         "consent": {"version": service.CONSENT_VERSION, "accepted": service.has_consented(session),
                     "model_note": store.get_settings(rlid, guid)["consent_model_note"],
-                    "retention_days": retention.retention_days()},
+                    "retention_days": retention.retention_days(),
+                    # Work stored under an earlier notice, which the student
+                    # may want to delete instead of accepting the new one.
+                    "has_work": store.get_assistant(uid, rlid, guid) is not None
+                    or bool(store.get_turns(uid, rlid, guid, limit=1))},
     }
 
 
@@ -105,6 +109,9 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
         return _error(413 if e.code == "too_large" else 422, e.code, e.message)
     scope = service.scope(session)
     name = file.filename or "document"
+    if (row := store.get_assistant(*scope)) is not None and row["document_text"] is not None:
+        # The document it replaces goes from the stored requests too (X8).
+        await run_in_threadpool(retention.forget_document, *scope)
     store.save_assistant(*scope, document_name=name, document_text=text,
                          document_bytes=len(data), retrieval_enabled=0)
 
@@ -116,12 +123,25 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
 
 @router.delete("/document")
 def remove_document(request: Request):
+    """Remove the document: its text, its knowledge base, and its text in the
+    requests stored so far (X8, T24)."""
     session = auth.workshop_session(request)
     scope = service.scope(session)
     store.save_assistant(*scope, document_name=None, document_text=None,
                          document_bytes=None, retrieval_enabled=0)
     retention.drop_student_kb(*scope)
+    retention.forget_document(*scope)
     return _document_view(scope)
+
+
+@router.post("/me/delete")
+def delete_my_work(request: Request):
+    """The student deletes their work in this activity (X8). No consent
+    needed: it is also how a student who no longer agrees withdraws."""
+    session = auth.workshop_session(request)
+    retention.delete_own_work(*service.scope(session))
+    retention.forget_people()
+    return {"deleted": True}
 
 
 @router.get("/kb")

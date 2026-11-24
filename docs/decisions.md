@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T23` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T24` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -473,6 +473,40 @@ running and the turn `pending`.
   a `</tool_result` inside a result (a document quoting the format) is sent
   as `<\/tool_result`, so a result cannot end early.
 
+### T24 — What is kept about a student, for how long, and who can delete it
+
+2026-11-24, from the code review of 2026-11-14 (X8, X10, X13). The author
+decided that removing the document also removes it from the stored
+requests. The consent notice says all of this, so `CONSENT_VERSION` is now
+`taller-ia-2026-11-24` and every student is asked again.
+
+- **Removing or replacing the document** (X8) also takes it out of what
+  was stored with it (`retention.forget_document`): the step-3 test
+  questions are deleted; in every stored request the document's text, its
+  excerpts and kb_search results become a short note
+  (`LABELS["removed"]`), and so do the kb_search results resent as history
+  and those quoted in a feedback run. The conversation itself, the
+  student's messages and the model's answers, stays. A request changed this
+  way is marked `redacted` and the panel says it is no longer exactly what
+  was sent; its token counts stay those of what was sent.
+- **One student** (X8). The teacher can delete one student from their page
+  on the dashboard: their work, enrollment, grade row, sessions, then the
+  person. The student can delete their own work from the bottom of the
+  wizard, or from the notice when work is kept under an earlier one; that
+  also withdraws their answer to the notice. Their enrollment and grade
+  row are the teacher's record and stay.
+- **How long** (X13). Every day: sessions a day after they end; users no
+  row refers to any more, with their name and email (not in their first
+  hour, when a launch is under way). With `WORKSHOP_RETENTION_DAYS`, also
+  the enrollment and grade row of a student whose work is gone and who has
+  not launched for that long. Every consent decision is logged
+  (`consent_log`, migration 7) and goes with the student's work.
+- **Tokens off the URL** (X10). The access log shows `session=[hidden]`,
+  every response says `Referrer-Policy: no-referrer`, and the wizard moves
+  the token from the address bar to the tab's sessionStorage, so a reload
+  still works and the URL keeps only `lang`. There is no logout: a session
+  ends after 8 hours.
+
 ---
 
 ## Carried over from the old branch
@@ -494,7 +528,7 @@ than in the old branch.
 | C6 | Wizard language chain | `?lang=` (added at launch from `launch_presentation_locale`) → `localStorage.lang` → browser language → `en`. A guess is applied without being saved. |
 | C7 | Minimal student shell | Title, activity name and the language switch; no navigation. The LMS provides the way back. |
 | C8, C20 | Versioned consent; ask again when it changes | `service.CONSENT_VERSION`. A new version asks every student again. There is no per-activity opt-out here. |
-| C9 | Retention by data category, with reminders | Simpler: off by default. With `WORKSHOP_RETENTION_DAYS`, a student's workshop data (assistant, document, conversation, traces, reflection, feedback, consent, KB collection) is deleted after that many days without use. A teacher can delete all student data of an activity at any time; "student" means enrolled by a student launch, so the teacher's own trial run stays and "teacher first" stays satisfied (2026-11-24, X12). Grades and enrollments are not touched. |
+| C9 | Retention by data category, with reminders | Simpler: off by default (extended by T24 on 2026-11-24: one student, the student themselves, the document in stored requests, sessions and people). With `WORKSHOP_RETENTION_DAYS`, a student's workshop data (assistant, document, conversation, traces, reflection, feedback, consent, KB collection) is deleted after that many days without use. A teacher can delete all student data of an activity at any time; "student" means enrolled by a student launch, so the teacher's own trial run stays and "teacher first" stays satisfied (2026-11-24, X12). Grades and enrollments are not touched. |
 | C17 | The consent page asked LAMB which model would answer | The tool cannot see how LAMB resolves the model, so the teacher writes the model note in setup (`consent_model_note`). |
 | C19 | Language switch in the student shell | en / es / ca / eu, saved to `localStorage.lang`. |
 

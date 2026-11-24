@@ -20,6 +20,39 @@ export const SESSION_EXPIRED = 'session_expired';
 /** Default API root: the SPA is served under /workshop (svelte.config.js). */
 export const DEFAULT_API_BASE = '/workshop/api';
 
+/** Where the tab keeps its session token once it is off the address bar. */
+export const SESSION_KEY = 'workshop.session';
+
+/**
+ * The session token, moved off the address bar (X10). The launch puts it on
+ * the URL; left there it is in the browser history, in bookmarks and in
+ * every screenshot. The tab keeps it in sessionStorage instead (per tab, as
+ * the session is), so a reload still works, and the URL keeps only `lang`.
+ *
+ * @param {{location: Location, history: History, storage: Storage | null}} env
+ * @returns {string}
+ */
+export function takeSession({ location, history, storage }) {
+	const params = new URLSearchParams(location.search);
+	const fromUrl = params.get('session') || '';
+	if (!fromUrl) {
+		try {
+			return storage?.getItem(SESSION_KEY) || '';
+		} catch {
+			return '';
+		}
+	}
+	try {
+		storage?.setItem(SESSION_KEY, fromUrl);
+		params.delete('session');
+		const query = params.toString();
+		history.replaceState(history.state, '', location.pathname + (query ? `?${query}` : '') + location.hash);
+	} catch {
+		/* no storage: the token stays on the URL, which still works */
+	}
+	return fromUrl;
+}
+
 export class WorkshopApiError extends Error {
 	/**
 	 * @param {string} message - safe to show the student
@@ -92,6 +125,8 @@ export function createWorkshopApi({ session, apiBase = DEFAULT_API_BASE, fetchIm
 			return request('/document', { method: 'POST', body: fd });
 		},
 		removeDocument: () => request('/document', { method: 'DELETE' }),
+		/** Delete everything this activity stored about the student (X8). */
+		deleteMyWork: () => request('/me/delete', { method: 'POST' }),
 		/**
 		 * The request the next message would make, without calling the model.
 		 * @param {string} [message]

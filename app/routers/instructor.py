@@ -126,6 +126,19 @@ def student_work(request: Request, user_id: int):
     })
 
 
+@router.post("/dashboard/student/{user_id}/delete")
+def delete_student(request: Request, user_id: int):
+    """Delete one student's data in this activity, at their request (X8):
+    their work, enrollment and grade row here, then the person if nothing
+    else refers to them."""
+    session = auth.header_instructor(request)
+    rlid, guid = session["resource_link_id"], session["consumer_guid"]
+    if not any(p["user_id"] == user_id for p in db.participants(rlid, guid)):
+        return JSONResponse({"error": "No such student in this activity."}, status_code=404)
+    retention.delete_student(user_id, rlid, guid)
+    return JSONResponse({"deleted": True})
+
+
 @router.post("/dashboard/purge")
 def purge(request: Request):
     """Delete everything the workshop stored for this activity's students,

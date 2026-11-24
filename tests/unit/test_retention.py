@@ -95,7 +95,7 @@ def test_the_sweep_removes_only_what_has_been_idle_long_enough(monkeypatch, fake
             conn.execute(f"UPDATE {table} SET {col} = ? WHERE resource_link_id = 'link-1'", (long_ago,))
 
     result = retention.sweep()
-    assert result == {"enabled": True, "days": 30, "students": 1}
+    assert result == {"enabled": True, "days": 30, "students": 1, "enrollments": 0}
     assert not any(rows(old).values()) and all(rows(recent).values())
     assert fake_kb == [77], "the recent student's knowledge base stays"
 

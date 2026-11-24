@@ -23,15 +23,18 @@ describe('ConsentNotice', () => {
 		expect(text).toMatch(/stores your work on its own server/);
 		expect(text).toMatch(/LAMB may record the beginning of each message/);
 		expect(text).toMatch(/your document is also kept in the workshop’s knowledge base server/);
-		expect(text).toMatch(/deleted from there when you remove the document/);
+		expect(text).toMatch(/When you remove the document it is deleted from there, and from the record/);
+		expect(text).toMatch(/receives your name and email, and stores them/);
+		expect(text).toMatch(/delete your work at any time/);
 		expect(screen.getByTestId('consent-model')).toHaveTextContent('not described the model yet');
-		expect(screen.getByTestId('consent-retention')).toHaveTextContent('kept until your teacher deletes it');
+		expect(screen.getByTestId('consent-retention')).toHaveTextContent('kept until you or your teacher delete it');
+		expect(screen.queryByTestId('consent-delete')).toBeNull();
 	});
 
 	test('shows the teacher’s note on the model and the retention period', () => {
 		render(ConsentNotice, { props: { consent: { version: 'v', model_note: 'qwen3.5:9b, own server', retention_days: 180 } } });
 		expect(screen.getByTestId('consent-model')).toHaveTextContent('qwen3.5:9b, own server');
-		expect(screen.getByTestId('consent-retention')).toHaveTextContent('after 180 days without use');
+		expect(screen.getByTestId('consent-retention')).toHaveTextContent('After 180 days without use');
 	});
 
 	test('accepting hands over to the page', async () => {
@@ -41,10 +44,17 @@ describe('ConsentNotice', () => {
 		expect(accepted).toBe(1);
 	});
 
+	test('work kept from an earlier notice can be deleted instead (X8)', async () => {
+		let deleted = 0;
+		render(ConsentNotice, { props: { consent: { version: 'v', has_work: true }, onDelete: () => deleted++ } });
+		await fireEvent.click(screen.getByTestId('consent-delete'));
+		expect(deleted).toBe(1);
+	});
+
 	test('it is localized', async () => {
 		await locale.set('ca');
 		await new Promise((r) => setTimeout(r, 0));
 		render(ConsentNotice, { props: { consent: { version: 'v', retention_days: 30 } } });
-		expect(screen.getByTestId('consent-retention')).toHaveTextContent('després de 30 dies sense ús');
+		expect(screen.getByTestId('consent-retention')).toHaveTextContent('Després de 30 dies sense ús');
 	});
 });

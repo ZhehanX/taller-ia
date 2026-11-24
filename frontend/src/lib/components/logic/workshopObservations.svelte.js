@@ -402,7 +402,9 @@ export function frameFromTrace(trace, ragMode = 'off') {
 		tokenizer: trace.tokenizer,
 		budget: trace.budget,
 		retrieval: trace.retrieval || null,
-		finish_reason: trace.finish_reason || null
+		finish_reason: trace.finish_reason || null,
+		// The document was removed afterwards and its text taken out (T24).
+		...(trace.redacted ? { redacted: trace.redacted } : {})
 	};
 }
 
