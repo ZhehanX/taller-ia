@@ -659,7 +659,8 @@ async def formative_feedback(session) -> dict:
         await anyio.to_thread.run_sync(check_rate, uid, rlid, guid, "feedback")
         rubric = await anyio.to_thread.run_sync(activity_rubric, rlid, guid)
         prepared = await anyio.to_thread.run_sync(
-            evaluation.prepare, uid, rlid, guid, rubric, engine_model())
+            evaluation.prepare, uid, rlid, guid, rubric, engine_model(), budget().input_limit,
+            counter())
         try:
             async with model_slot():
                 completion = await lamb_client.acomplete(prepared["payload"])
@@ -671,4 +672,4 @@ async def formative_feedback(session) -> dict:
         content = {"configured": True, **{k: v for k, v in result.items() if k != "model"}}
         await anyio.to_thread.run_sync(store.add_feedback, uid, rlid, guid, rubric, content,
                                        result.get("model"), trace_id)
-    return {**content, "model": result.get("model")}
+    return {**content, "model": result.get("model"), "trace_id": trace_id}

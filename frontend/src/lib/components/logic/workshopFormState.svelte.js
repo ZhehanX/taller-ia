@@ -19,32 +19,10 @@
 
 export const STEP_COUNT = 6;
 
-/**
- * Reflection questions, in order. Kept here (not only in the component) so the
- * stored answers and the UI agree on the keys.
- */
-export const REFLECTION_QUESTIONS = [
-	{ key: 'q1', heading: 'What did you ask your assistant to do, and why?' },
-	{ key: 'q2', heading: 'What did the assistant actually receive?' },
-	{ key: 'q3', heading: 'What would you change in your design after testing it?' }
-];
-
-/**
- * Compose the three answers into one text (for the teacher view and the
- * formative feedback). Blank answers are skipped.
- *
- * @param {Record<string, string>} [answers]
- * @returns {string}
- */
-export function composeReflection(answers = {}) {
-	const parts = [];
-	for (const question of REFLECTION_QUESTIONS) {
-		const answer = (answers?.[question.key] || '').trim();
-		if (!answer) continue;
-		parts.push(`### ${question.heading}\n${answer}`);
-	}
-	return parts.join('\n\n');
-}
+// The reflection questions (q1-q3) are worded in the locale files
+// (workshop.reflectionQ1-3) and, for the feedback model, in
+// app/workshop/evaluation.py DESIGN_QUESTIONS, which a test keeps equal to the
+// English ones (X29).
 
 /**
  * @typedef {{name: string, bytes: number, chars: number, tokens: number,

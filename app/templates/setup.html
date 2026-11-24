@@ -51,10 +51,6 @@
           {{ 'checked' if activity and activity['grading_enabled'] else '' }}>
         Enable grade passback
       </label>
-      <label>Answered messages for a proposed full completion score
-        <input type="number" name="min_turns" min="0"
-          value="{{ activity['min_turns'] if activity else 3 }}">
-      </label>
     </section>
 
     <button type="submit">Save</button>

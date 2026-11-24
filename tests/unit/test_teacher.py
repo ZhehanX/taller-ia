@@ -93,3 +93,33 @@ def test_students_cannot_see_the_teacher_pages(client):
     student, _ = launch()
     assert client.get("/setup", headers=student).status_code == 403
     assert client.get("/dashboard/student/1", headers=student).status_code == 403
+
+
+def test_the_dashboard_proposes_no_grade_by_message_count(client):
+    """X28: answered messages / min_turns read as a grade next to the rubric's."""
+    teacher, _ = launch("Teacher", "t1", instructor=True)
+    launch("Alumna", "u1")
+    page = client.get("/dashboard", headers=teacher).text
+    assert "Proposed" not in page and "min_turns" not in client.get("/setup", headers=teacher).text
+    assert "can write things meant to raise it" in page, "X24: the suggestion can be influenced"
+
+
+def test_setup_no_longer_reads_min_turns(client):
+    """X30: a non-number there was a 500."""
+    teacher, _ = launch("Teacher", "t1", instructor=True)
+    r = client.post("/setup", headers=teacher, data={"title": "T", "min_turns": "molts",
+                                                     "rubric": json.dumps(evaluation.DEFAULT_RUBRIC)})
+    assert r.status_code == 200 and r.json()["ok"]
+
+
+def test_the_student_page_shows_what_the_feedback_run_sent(client, lamb):
+    """X25: the title said "as the feedback reads it" and showed the uncut work."""
+    teacher, _ = launch("Teacher", "t1", instructor=True)
+    student, uid = launch("Alumna", "u1")
+    client.put("/workshop/api/reflection", headers=student,
+               json={"answers": {"q1": "Volia un tutor."}, "submit": True})
+    lamb["replies"].append(['{"criteria": [], "overall_feedback": "x"}'])
+    client.post("/workshop/api/feedback", headers=student)
+    page = client.get(f"/dashboard/student/{uid}", headers=teacher).text
+    assert "What the latest feedback run sent the model" in page and "&lt;&lt;&lt;WORK" in page
+    assert "The whole work" in page

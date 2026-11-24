@@ -14,7 +14,8 @@
       <p class="error">Could not be generated: {{ feedback.error_message }}</p>
     {% else %}
       {% if feedback.total_score is not none %}
-        <p>Suggested score: <strong>{{ '%g' % feedback.total_score }}</strong> / {{ '%g' % feedback.max_score }}</p>
+        <p>Suggested score: <strong>{{ '%g' % feedback.total_score }}</strong> / {{ '%g' % feedback.max_score }}
+           <span class="muted">(the model's reading of the student's own text, which a student can try to influence)</span></p>
       {% endif %}
       <ul>
         {% for c in feedback.criteria %}
@@ -36,8 +37,19 @@
     <p id="delete-result" class="error" hidden></p>
   </section>
 
+  {% if sent %}
   <section class="card">
-    <h2>The work, as the feedback reads it</h2>
+    <h2>What the latest feedback run sent the model</h2>
+    {% if sent_cut and (sent_cut.tool_results_left_out or sent_cut.answers_shortened or sent_cut.turns_left_out) %}
+      <p class="muted">Cut to fit what the model can read: tool results, the end of long answers
+         or turns in the middle were left out; the text says where.</p>
+    {% endif %}
+    <pre style="white-space: pre-wrap">{{ sent.content }}</pre>
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <h2>The whole work</h2>
     <pre style="white-space: pre-wrap">{{ transcript }}</pre>
   </section>
 

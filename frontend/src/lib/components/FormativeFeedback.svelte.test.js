@@ -166,3 +166,33 @@ describe('FormativeFeedback — an incomplete evaluation is disclosed', () => {
 		expect(screen.queryByTestId('feedback-truncated')).not.toBeInTheDocument();
 	});
 });
+
+describe('FormativeFeedback — what the feedback model received (X25)', () => {
+	test('opens the run\'s request, and says when the work was cut to fit', async () => {
+		/** @type {number[]} */
+		const asked = [];
+		const loadSent = async (/** @type {number} */ id) => {
+			asked.push(id);
+			return {
+				payload: { messages: [{ role: 'system', content: 'RUBRIC: Test' }, { role: 'user', content: '<<<WORK\nla feina\nWORK>>>' }] },
+				raw: '{"criteria": []}',
+				transcript: { tool_results_left_out: true, answers_shortened: false, turns_left_out: 0 }
+			};
+		};
+		render(FormativeFeedback, { props: { evaluation: { ...successEvaluation, trace_id: 7 }, loadSent } });
+		const sent = screen.getByTestId('feedback-sent');
+		/** @type {HTMLDetailsElement} */ (sent).open = true;
+		await fireEvent(sent, new Event('toggle'));
+		await new Promise((r) => setTimeout(r, 0));
+		expect(asked).toEqual([7]);
+		expect(sent.textContent).toContain('RUBRIC: Test');
+		expect(sent.textContent).toContain('la feina');
+		expect(sent.textContent).toContain('{"criteria": []}');
+		expect(screen.getByTestId('feedback-sent-cut')).toBeInTheDocument();
+	});
+
+	test('without a stored run there is nothing to open', () => {
+		render(FormativeFeedback, { props: { evaluation: successEvaluation, loadSent: async () => ({}) } });
+		expect(screen.queryByTestId('feedback-sent')).toBeNull();
+	});
+});

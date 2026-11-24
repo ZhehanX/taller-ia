@@ -8,8 +8,9 @@
 
   <table class="roster">
     <thead>
-      <tr><th>Student</th><th>Answered messages</th><th>Submitted</th><th>Rubric (suggestion)</th>
-          <th>Proposed</th><th>Grade (0–10)</th><th>Feedback</th><th></th></tr>
+      <tr><th>Student</th><th>Answered messages</th><th>Submitted</th>
+          <th title="Suggested by the model from the student's own text, which a student can try to influence">Rubric (suggestion)*</th>
+          <th>Grade (0–10)</th><th>Feedback</th><th></th></tr>
     </thead>
     <tbody>
       {% for p in people %}
@@ -18,7 +19,6 @@
         <td>{{ p.user_turns }}</td>
         <td>{{ p.submitted_at[:16].replace('T', ' ') if p.submitted_at else '—' }}</td>
         <td>{{ p.suggested or '—' }}</td>
-        <td>{{ '%.0f%%' % (p.proposed * 100) if p.proposed is not none else '—' }}</td>
         <td><input class="score" type="number" min="0" max="10" step="0.5"
               value="{{ '%g' % (p.score * 10) if p.score is not none else '' }}"></td>
         <td><input class="feedback" value="{{ p.feedback or '' }}"></td>
@@ -30,6 +30,9 @@
       {% endfor %}
     </tbody>
   </table>
+
+  <p class="muted">* The rubric suggestion is the model's reading of the student's own text.
+     A student can write things meant to raise it, so read the work before you grade.</p>
 
   {% if activity and activity['grading_enabled'] %}
     <button id="send-all">Send saved grades to LMS</button>

@@ -337,14 +337,16 @@ def add_feedback(user_id: int, resource_link_id: str, consumer_guid: str, rubric
 def latest_feedback(user_id: int, resource_link_id: str, consumer_guid: str) -> dict | None:
     with get_conn() as conn:
         row = conn.execute(
-            """SELECT content, model, created_at FROM feedback
+            """SELECT content, model, created_at, trace_id FROM feedback
                WHERE user_id = ? AND resource_link_id = ? AND consumer_guid = ?
                ORDER BY id DESC LIMIT 1""",
             (user_id, resource_link_id, consumer_guid),
         ).fetchone()
     if row is None:
         return None
-    return {**json.loads(row["content"]), "model": row["model"], "created_at": row["created_at"]}
+    # trace_id: what the run sent, which the student can open too (X25).
+    return {**json.loads(row["content"]), "model": row["model"], "created_at": row["created_at"],
+            "trace_id": row["trace_id"]}
 
 
 def teacher_has_tried(resource_link_id: str, consumer_guid: str) -> bool:

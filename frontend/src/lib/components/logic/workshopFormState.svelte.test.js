@@ -1,10 +1,6 @@
 // src/lib/components/logic/workshopFormState.svelte.test.js
 import { describe, test, expect } from 'vitest';
-import {
-	composeReflection,
-	createWorkshopFormState,
-	STEP_COUNT
-} from './workshopFormState.svelte.js';
+import { createWorkshopFormState, STEP_COUNT } from './workshopFormState.svelte.js';
 
 const DOC = { name: 'apunts.md', bytes: 120, chars: 100, tokens: 30, input_limit: 24780, tokenizer: 't' };
 
@@ -102,15 +98,5 @@ describe('assistantFields — what PUT /assistant stores', () => {
 		});
 		fields.tools.push('x');
 		expect(store.form.selectedTools).toEqual(['calculator']);
-	});
-});
-
-describe('composeReflection', () => {
-	test('joins the answered questions under their headings and skips blanks', () => {
-		expect(composeReflection({ q1: 'Un tutor', q2: '  ', q3: 'Més exemples' })).toBe(
-			'### What did you ask your assistant to do, and why?\nUn tutor\n\n' +
-				'### What would you change in your design after testing it?\nMés exemples'
-		);
-		expect(composeReflection({})).toBe('');
 	});
 });

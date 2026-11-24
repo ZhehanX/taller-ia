@@ -761,7 +761,7 @@
 				<!-- Step 6: formative feedback (a suggestion, never a grade) -->
 				{#if form.currentStep === 6 && (evaluating || evaluation)}
 					<div data-testid="feedback">
-						<FormativeFeedback {evaluation} {evaluating} />
+						<FormativeFeedback {evaluation} {evaluating} loadSent={(id) => (api ? api.trace(id) : Promise.reject())} />
 						{#if evaluation?.status === 'failed' && !evaluating}
 							<button
 								class="mt-2 text-xs px-3 py-1 border rounded hover:bg-gray-50"

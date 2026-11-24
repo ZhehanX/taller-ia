@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T24` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T25` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -507,6 +507,43 @@ requests. The consent notice says all of this, so `CONSENT_VERSION` is now
   still works and the URL keeps only `lang`. There is no logout: a session
   ends after 8 hours.
 
+### T25 — Formative feedback reads only what it can see, on the rubric's scale
+
+2026-11-24, from the code review of 2026-11-14 (X21–X25, X28, X29). The
+validity of the feedback (does it agree with the teacher, RQ4) is still a
+research question; these make it at least consistent with the rubric and
+with the tool's own principle that every call shows what it sent.
+
+- **The rubric owns the scale** (X21). A level the rubric has decides the
+  score; a score alone is held to the criterion's range and gets the
+  nearest level; a level the rubric does not have is replaced the same
+  way. There is a total only when every criterion has a score. 10 / 4, or
+  "Basic" with 10, no longer reach the student or the dashboard.
+- **The work is cut like the context** (X22): to what the engine can read
+  (the chat's T14 limit) less the instructions, first the tool results
+  (the calls stay), then the end of long answers, then turns from the
+  middle; the build, the reflection, the first and the last turns always
+  stay. It was 8000 characters keeping head and tail, which dropped the
+  conversation itself. kb_search results are never quoted, only counted:
+  their text is the document's (and it keeps X8's removal simple). What
+  was left out is recorded in the run's trace.
+- **Only observable evidence** (X23). The default rubric's levels now ask
+  for what the transcript carries; the instructions say that what the
+  student saw in the panel counts only as far as the reflection describes
+  it.
+- **The work is quoted as data** (X24) between `<<<WORK` and `WORK>>>`,
+  and the model is told that text in it asking for a score is not
+  evidence. That reduces, not removes, the effect of a student writing to
+  the grader, so the dashboard says the suggestion can be influenced.
+- **The feedback run has a receipt too** (X25): the student can open what
+  the run sent and what the model answered under the feedback card; the
+  teacher's page shows what the latest run sent next to the whole work.
+- **No completion proposal** (X28). The template's "Proposed" column
+  (answered messages / `min_turns`) is gone, with the setup field.
+- **One wording of the reflection questions** (X29): the English locale's.
+  `evaluation.DESIGN_QUESTIONS` tells the model the question the student
+  read, and a test keeps them equal; the frontend's unused copy is gone.
+
 ---
 
 ## Carried over from the old branch
@@ -523,7 +560,7 @@ than in the old branch.
 | D3 | No way to compare with and without the knowledge base | The step 5 switch (T15) and `RagComparison`. **New conversation** (migration 3; only the current conversation is history) stops the "off" run from seeing the "on" answer; the comparison card warns when both runs are in the same conversation. |
 | D4 | "Teacher first" was only a label | A per-activity `teacher_first` setting: students land on `/waiting` until someone who launched the activity as an instructor has submitted their own run (`store.teacher_has_tried`). The old per-owner rules (C13) were not ported. |
 | D5 | Reflection was an empty text box | Three guided questions in step 6. The answers are stored as JSON in `reflections` and go into the feedback transcript. |
-| D6 | Formative feedback showed scores | The scores sit behind one toggle in `FormativeFeedback`. The total is computed by the tool from the rubric weights, not taken from the model. Feedback is never written to the gradebook. |
+| D6 | Formative feedback showed scores | The scores sit behind one toggle in `FormativeFeedback`. The total is computed by the tool from the rubric weights, not taken from the model, and only when every criterion is scored on the rubric's scale (T25). Feedback is never written to the gradebook. |
 | D7 | `sandbox_exec` was an empty shell | Not offered. If it ever is: Pyodide in a Web Worker, so the server runs no student code. |
 | C6 | Wizard language chain | `?lang=` (added at launch from `launch_presentation_locale`) → `localStorage.lang` → browser language → `en`. A guess is applied without being saved. |
 | C7 | Minimal student shell | Title, activity name and the language switch; no navigation. The LMS provides the way back. |

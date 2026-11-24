@@ -10,10 +10,39 @@
 	/**
 	 * @type {{
 	 *   evaluation?: any | null,
-	 *   evaluating?: boolean
+	 *   evaluating?: boolean,
+	 *   loadSent?: (traceId: number) => Promise<any>
 	 * }}
 	 */
-	let { evaluation = null, evaluating = false } = $props();
+	let { evaluation = null, evaluating = false, loadSent } = $props();
+
+	// What the feedback run sent (X25): the one model call that reads the
+	// student's work, opened like a chat message's receipt.
+	/** @type {any | null} */ let sent = $state(null);
+	let sentError = $state(false);
+
+	/** @param {Event} e */
+	async function openSent(e) {
+		const open = /** @type {HTMLDetailsElement} */ (e.currentTarget).open;
+		if (!open || sent || !loadSent || !evaluation?.trace_id) return;
+		try {
+			sent = await loadSent(evaluation.trace_id);
+		} catch {
+			sentError = true;
+		}
+	}
+
+	/** A new run, a new receipt. */
+	$effect(() => {
+		void evaluation?.trace_id;
+		sent = null;
+		sentError = false;
+	});
+
+	const sentCut = $derived(
+		!!sent?.transcript &&
+			(sent.transcript.tool_results_left_out || sent.transcript.answers_shortened || sent.transcript.turns_left_out > 0)
+	);
 
 	/** @param {any} value */
 	function display(value) {
@@ -154,5 +183,35 @@
 				{$_('workshop.teacherDecides', { default: 'This is formative guidance, not a grade. Your teacher decides the final score.' })}
 			</p>
 		</div>
+	{/if}
+	{#if evaluation.trace_id && loadSent}
+		<details class="mt-2 border rounded-lg px-3 py-2 bg-white text-xs" ontoggle={openSent} data-testid="feedback-sent">
+			<summary class="cursor-pointer text-gray-600">
+				{$_('workshop.feedbackSent', { default: 'What the feedback model received' })}
+			</summary>
+			{#if sentError}
+				<p class="mt-2 text-red-700">{$_('workshop.feedbackSentError', { default: 'Could not load it.' })}</p>
+			{:else if sent}
+				<div class="mt-2 space-y-2">
+					{#if sentCut}
+						<p class="text-amber-800" data-testid="feedback-sent-cut">
+							{$_('workshop.feedbackSentCut', { default: 'To fit what the model can read, tool results, the end of long answers or turns in the middle were left out; the text says where.' })}
+						</p>
+					{/if}
+					{#each sent.payload?.messages || [] as m, i (i)}
+						<div>
+							<div class="font-mono text-gray-500">role: {m.role}</div>
+							<pre class="mt-1 max-h-64 overflow-y-auto whitespace-pre-wrap rounded bg-gray-50 p-2 text-[11px] text-gray-700">{m.content}</pre>
+						</div>
+					{/each}
+					{#if sent.raw}
+						<div>
+							<div class="font-mono text-gray-500">{$_('workshop.feedbackSentAnswer', { default: 'What it answered' })}</div>
+							<pre class="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap rounded bg-gray-50 p-2 text-[11px] text-gray-700">{sent.raw}</pre>
+						</div>
+					{/if}
+				</div>
+			{/if}
+		</details>
 	{/if}
 {/if}
