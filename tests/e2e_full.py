@@ -166,10 +166,11 @@ def main():
             send_text = ""
             for _ in range(20):
                 send_text = page.inner_text("#send-result")
-                if "Sent" in send_text:
+                if page.get_attribute("#send-result", "data-sent") is not None:
                     break
                 page.wait_for_timeout(500)
-            check("grade pushed to LMS", "Sent 1" in send_text, send_text)
+            # data-sent: the count, whatever language the page is in (X26).
+            check("grade pushed to LMS", page.get_attribute("#send-result", "data-sent") == "1", send_text)
             page.screenshot(path=f"{SHOTS}-3-graded.png")
 
         browser.close()

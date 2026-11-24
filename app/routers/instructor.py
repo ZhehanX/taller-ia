@@ -17,7 +17,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
-from .. import auth, db, sessions, settings_store
+from .. import auth, db, i18n, sessions, settings_store
 from ..lti import outcomes
 from ..workshop import evaluation, retention, store
 
@@ -34,8 +34,15 @@ def setup_page(request: Request):
     session = sessions.require_instructor(request)
     rlid, guid = session["resource_link_id"], session["consumer_guid"]
     settings = store.get_settings(rlid, guid)
-    default = json.dumps(evaluation.DEFAULT_RUBRIC, ensure_ascii=False, indent=2)
+    words = i18n.context(request)
+    # The default rubric in each language (X27); the teacher's own first.
+    defaults = {lang: json.dumps(evaluation.default_rubric(lang), ensure_ascii=False, indent=2)
+                for lang in i18n.LANGS}
+    default = defaults[words["lang"]]
     return templates.TemplateResponse(request, "setup.html", {
+        **words,
+        "default_rubrics": defaults,
+        "rubric_languages": [("en", "English"), ("es", "Español"), ("ca", "Català"), ("eu", "Euskara")],
         "session_token": session["token"],
         "activity": db.get_activity(rlid, guid),
         "settings": settings,
@@ -53,12 +60,15 @@ def setup_page(request: Request):
 async def setup_save(request: Request):
     session = auth.header_instructor(request)
     form = await request.form()
+    lang = i18n.pick(request)
     try:
         rubric = evaluation.validate_rubric(json.loads(form.get("rubric") or "{}"))
     except json.JSONDecodeError as e:
-        return JSONResponse({"ok": False, "error": f"The rubric is not valid JSON: {e}"}, status_code=400)
+        return JSONResponse({"ok": False, "error": i18n.text(lang, "setup.bad_json", error=e)},
+                            status_code=400)
     except evaluation.RubricError as e:
-        return JSONResponse({"ok": False, "error": f"Rubric: {e}"}, status_code=400)
+        return JSONResponse({"ok": False, "error": i18n.text(lang, "setup.bad_rubric", error=e)},
+                            status_code=400)
     rlid, guid = session["resource_link_id"], session["consumer_guid"]
     engine = settings_store.get("engine_model") or ""
     db.save_activity(
@@ -77,7 +87,7 @@ async def setup_save(request: Request):
     )
     store.save_settings(rlid, guid, rubric=rubric, teacher_first=form.get("teacher_first") == "on",
                         consent_model_note=(form.get("consent_model_note") or "").strip())
-    return JSONResponse({"ok": True, "redirect": f"/dashboard?session={session['token']}"})
+    return JSONResponse({"ok": True, "redirect": f"/dashboard?session={session['token']}&lang={lang}"})
 
 
 @router.get("/dashboard", response_class=HTMLResponse)
@@ -96,6 +106,7 @@ def dashboard(request: Request):
                           and feedback.get("max_score") else None),
         })
     return templates.TemplateResponse(request, "dashboard.html", {
+        **i18n.context(request),
         "session_token": session["token"],
         "activity": activity,
         "people": people,
@@ -114,6 +125,7 @@ def student_work(request: Request, user_id: int):
     feedback = store.latest_feedback(user_id, rlid, guid)
     sent = store.LocalTrace().get(feedback["trace_id"]) if feedback and feedback.get("trace_id") else None
     return templates.TemplateResponse(request, "student_work.html", {
+        **i18n.context(request),
         "session_token": session["token"], "person": person,
         "transcript": evaluation.build_transcript(user_id, rlid, guid),
         "feedback": feedback,

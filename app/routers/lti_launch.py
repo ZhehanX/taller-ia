@@ -13,7 +13,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from .. import config, db, sessions
+from .. import config, db, i18n, sessions
 from ..lti import validation
 from ..workshop import store
 
@@ -81,18 +81,20 @@ async def lti_launch(request: Request):
     token = sessions.create_session(user_id, resource_link_id, consumer_guid, instructor)
 
     activity = db.get_activity(resource_link_id, consumer_guid)
+    reason = ""
     if instructor:
         dest = "/dashboard" if activity else "/setup"
     else:
         # A student who arrives before the instructor has configured the
-        # activity gets a friendly waiting page, not an error.
-        dest = "/workshop/" if activity else "/waiting"
+        # activity gets a friendly waiting page, not an error, and the page
+        # says which of the two it is waiting for (X26).
+        dest, reason = ("/workshop/", "") if activity else ("/waiting", "not_configured")
         # "Teacher first": students wait until the teacher has tried it.
         if (activity and store.get_settings(resource_link_id, consumer_guid)["teacher_first"]
                 and not store.teacher_has_tried(resource_link_id, consumer_guid)):
-            dest = "/waiting"
+            dest, reason = "/waiting", "teacher_first"
 
-    url = f"{dest}?session={token}"
+    url = f"{dest}?session={token}" + (f"&reason={reason}" if reason else "")
     # The wizard starts in the LMS language (the old branch's decision C6).
     if locale := form.get("launch_presentation_locale", ""):
         url += f"&lang={quote(locale)}"
@@ -110,4 +112,6 @@ async def lti_launch(request: Request):
 def waiting(request: Request):
     """Where a student lands while the activity is not ready for them."""
     sessions.resolve_session(request)
-    return templates.TemplateResponse(request, "waiting.html")
+    reason = request.query_params.get("reason")
+    return templates.TemplateResponse(request, "waiting.html", {
+        **i18n.context(request), "reason": reason if reason in ("not_configured", "teacher_first") else ""})

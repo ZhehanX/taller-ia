@@ -94,7 +94,7 @@ def main():
         page.wait_for_timeout(600)
         page.click("#send-all")
         for _ in range(20):
-            if "Sent" in page.inner_text("#send-result"):
+            if page.get_attribute("#send-result", "data-sent") is not None:
                 break
             page.wait_for_timeout(500)
         shot(page, "07-tool-dashboard.png")

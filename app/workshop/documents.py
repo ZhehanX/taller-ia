@@ -17,23 +17,25 @@ ACCEPTED = sorted(TEXT_EXTENSIONS | CONVERTED_EXTENSIONS)
 class DocumentError(ValueError):
     """The upload cannot become context text. `code` is stable for the UI."""
 
-    def __init__(self, code: str, message: str):
+    def __init__(self, code: str, message: str, **values):
         super().__init__(message)
         self.code = code
         self.message = message
+        self.values = values  # what the SPA's translation fills in (X26)
 
 
 def extract_text(filename: str, data: bytes) -> str:
     ext = os.path.splitext(filename or "")[1].lower()
     if len(data) > MAX_BYTES:
-        raise DocumentError("too_large", f"The file is larger than {MAX_BYTES // (1024 * 1024)} MB.")
+        raise DocumentError("too_large", f"The file is larger than {MAX_BYTES // (1024 * 1024)} MB.",
+                            mb=MAX_BYTES // (1024 * 1024))
     if ext in TEXT_EXTENSIONS:
         text = _decode(data)
     elif ext in CONVERTED_EXTENSIONS:
         text = _convert(data, ext, filename)
     else:
         raise DocumentError("unsupported", "This file type is not supported. Use "
-                            + ", ".join(ACCEPTED) + ".")
+                            + ", ".join(ACCEPTED) + ".", types=", ".join(ACCEPTED))
     text = text.replace("\r\n", "\n").strip()
     if not text:
         raise DocumentError("empty", "No text could be extracted from this file "

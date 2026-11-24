@@ -54,6 +54,7 @@ app/
     workshop.py        JSON + SSE API for the SPA, /workshop/api/*
     instructor.py      setup (rubric, teacher first, consent note), dashboard, grades
     admin.py           /admin console
+  i18n.py, locales/    the server's pages in en / es / ca / eu (T26)
   auth.py              header-only sessions for the API and every write (X3);
                        students kept out of activities not ready for them (X11)
   workshop/
@@ -156,7 +157,9 @@ What to run:
   `app/db.py`. Never edit an entry that has already run; the development
   database is at migration 5.
 - UI strings: add each key to all four locale files. Components also pass
-  an English `default`.
+  an English `default`. The server's own pages (waiting, setup, dashboard,
+  student page) take theirs from `app/locales/<lang>.json` (T26); errors
+  carry a code the SPA translates (`frontend/src/lib/workshop/errorText.js`).
 - Prompt plumbing text (headings, separators, notes) is English and lives
   in `assembler.LABELS`.
 - Python dependencies: ranges in `requirements.txt`, the exact versions the

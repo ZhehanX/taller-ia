@@ -85,7 +85,9 @@ describe('sendWorkshopChat', () => {
 		const onChunk = vi.fn();
 		const onDone = vi.fn();
 		await sendWorkshopChat({ api, message: 'x' }, { onError, onChunk, onDone });
-		expect(onError).toHaveBeenCalledWith('The model service returned an error.', { code: 'model_error', hint: 'Shorten it.' });
+		expect(onError).toHaveBeenCalledWith('The model service returned an error.', expect.objectContaining({
+			code: 'model_error', hint: 'Shorten it.', type: 'model_error', message: 'The model service returned an error.'
+		}));
 		expect(onChunk).not.toHaveBeenCalled();
 		expect(onDone).not.toHaveBeenCalled();
 	});
@@ -96,7 +98,10 @@ describe('sendWorkshopChat', () => {
 		});
 		const onError = vi.fn();
 		await sendWorkshopChat({ api, message: 'x' }, { onError });
-		expect(onError).toHaveBeenCalledWith('Too long.', { code: 'context_overflow', status: 413, hint: '' });
+		// The API error's data goes along, for the page to word it (X26).
+		expect(onError).toHaveBeenCalledWith('Too long.', {
+			code: 'context_overflow', status: 413, hint: '', data: { hint: '' }, api: true
+		});
 	});
 
 	test('Stop (an aborted request) is silent', async () => {

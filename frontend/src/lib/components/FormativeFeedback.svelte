@@ -6,6 +6,7 @@
 	// teacher's; that is stated explicitly so students don't read it as a mark.
 
 	import { _ } from '$lib/i18n';
+	import { failureText } from '$lib/workshop/errorText.js';
 
 	/**
 	 * @type {{
@@ -85,8 +86,11 @@
 			<p class="font-medium">
 				{$_('workshop.feedbackUnavailable', { default: 'Feedback could not be generated.' })}
 			</p>
-			{#if evaluation.error_message}
-				<p class="mt-1 text-xs">{evaluation.error_message}</p>
+			{#if evaluation.error_message || evaluation.error_code}
+				<!-- In the student's language when the code is known (X26) -->
+				{@const words = failureText($_, { type: evaluation.error_code, message: evaluation.error_message, hint: evaluation.hint, hint_code: evaluation.hint_code })}
+				<p class="mt-1 text-xs">{words.message}</p>
+				{#if words.hint}<p class="mt-1 text-xs">{words.hint}</p>{/if}
 			{/if}
 		</div>
 	{:else}
@@ -100,7 +104,19 @@
 			<!-- The model ran out of room mid-answer: the feedback below is real,
 			     but its last sentence may be clipped. Saying so beats hiding the
 			     recovered evaluation or presenting it as complete. -->
-			{#if evaluation.error_message}
+			{#if evaluation.notes?.length}
+				{#each evaluation.notes as note (note.code)}
+					<p
+						class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1"
+						data-testid={note.code === 'cut_off' ? 'feedback-truncated' : 'feedback-partial'}
+					>
+						{note.code === 'partial'
+							? $_('workshop.fb_partial', { values: { matched: note.matched, total: note.total }, default: `${note.matched} of ${note.total} rubric criteria could be graded; the model did not score the rest.` })
+							: $_('workshop.feedbackTruncated', { default: 'The model stopped before finishing, so the feedback below may end mid-sentence.' })}
+					</p>
+				{/each}
+			{:else if evaluation.error_message}
+				<!-- Feedback stored before the notes had codes -->
 				<p
 					class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1"
 					data-testid="feedback-truncated"

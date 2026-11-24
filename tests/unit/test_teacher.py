@@ -12,7 +12,7 @@ def test_setup_shows_the_engine_and_the_default_rubric(client):
     settings_store.set_value("engine_model", "lamb_assistant.2")
     teacher, _ = launch("Teacher", "t1", instructor=True)
     page = client.get("/setup", headers=teacher).text
-    assert "lamb_assistant.2" in page and "<select" not in page, "the engine is shown, not chosen"
+    assert "lamb_assistant.2" in page and 'name="assistant_model"' not in page, "the engine is shown, not chosen"
     assert "Sources" in page and "Reflection" in page  # the default rubric, ready to edit
 
 

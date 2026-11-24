@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T25` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T26` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -543,6 +543,30 @@ with the tool's own principle that every call shows what it sent.
 - **One wording of the reflection questions** (X29): the English locale's.
   `evaluation.DESIGN_QUESTIONS` tells the model the question the student
   read, and a test keeps them equal; the frontend's unused copy is gone.
+
+### T26 — The server's words in the four languages
+
+2026-11-24, from the code review of 2026-11-14 (X26, X27).
+
+- **Errors carry a code** the SPA words in the student's language; the
+  English `detail` is the fallback (`frontend/src/lib/workshop/errorText.js`).
+  A 429 has a `reason`, a not-ready 409 a `reason` (engine missing, the
+  document's search state), an overflow its numbers and whether the step-5
+  cap was the limit, an upload error the size or the accepted types; a
+  failed turn's `error` frame and a failed feedback run have their kind and
+  a `hint_code`, and feedback notes (`cut_off`, `partial`) have codes.
+- **The server's pages** (the waiting page, the teacher's setup, dashboard
+  and student pages) come from `app/locales/<lang>.json` through
+  `app/i18n.py`: the LMS language (`?lang=`, which the pages pass on in
+  their links), else the browser's, else English. The waiting page says
+  which of the two it waits for (`?reason=`). /admin stays in English: it
+  is for whoever deploys the tool. The rubric checker's own messages
+  (`RubricError`) stay English too, inside a translated sentence.
+- **The default rubric in four languages** (X27,
+  `app/workshop/default_rubrics.py`): the same weights and scores, level by
+  level. Setup shows the one in the teacher's language, and "Reset to the
+  default rubric" can load any of them. Criterion and level names reach the
+  student's feedback card in the language the teacher saved.
 
 ---
 

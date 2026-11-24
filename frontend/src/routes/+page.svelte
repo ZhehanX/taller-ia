@@ -34,6 +34,7 @@
 	import { answeredPairs, messagesFromTurns } from '$lib/components/logic/chatMessages.js';
 	import { sendWorkshopChat } from '$lib/services/workshopChatService.js';
 	import { createWorkshopApi, SESSION_EXPIRED, takeSession } from '$lib/services/workshopApi.js';
+	import { apiErrorText, failureText } from '$lib/workshop/errorText.js';
 
 	/** Wait this long after the last edit before saving and refreshing the preview. */
 	const PREVIEW_DEBOUNCE_MS = 600;
@@ -155,31 +156,23 @@
 	);
 
 	/**
-	 * Server errors the page words itself, by their code: the server's own
-	 * message is English and is only the fallback.
-	 * @type {Record<string, string>}
-	 */
-	const ERROR_KEYS = {
-		// The launch only redirected; the API refuses too (X11).
-		not_configured: 'workshop.waitNotConfigured',
-		teacher_first: 'workshop.waitTeacherFirst'
-	};
-
-	/**
-	 * Show an error; a 401 means the session is over (8 hours, no renewal).
+	 * Show an error in the student's language (X26: the server's message is
+	 * English and only the fallback); a 401 means the session is over (8
+	 * hours, no renewal).
 	 * @param {any} e
 	 * @param {string} [fallback]
+	 * @param {string} [context] - 'document' for the upload
 	 */
-	function fail(e, fallback = 'Request failed') {
+	function fail(e, fallback = 'Request failed', context = '') {
 		if (e?.code === SESSION_EXPIRED) {
 			error = $_('workshop.sessionExpired', { default: 'Your workshop session has ended.' });
 			reentryRequired = true;
-		} else if (ERROR_KEYS[e?.code]) {
-			error = $_(ERROR_KEYS[e.code], { default: e.message || fallback });
-		} else {
-			error = e?.message || fallback;
+			errorHint = '';
+			return;
 		}
-		errorHint = e?.data?.hint || '';
+		const words = apiErrorText($_, e, context);
+		error = words.message || fallback;
+		errorHint = words.hint;
 	}
 
 	function clearError() {
@@ -329,7 +322,7 @@
 			setKb(saved.kb);
 			await saveAndPreview();
 		} catch (/** @type {any} */ e) {
-			fail(e, 'Upload failed.');
+			fail(e, 'Upload failed.', 'document');
 		} finally {
 			uploading = false;
 		}
@@ -467,7 +460,10 @@
 					queuedAhead = 0;
 					streamingSlot = null;
 					abortController = null;
-					update({ content: answer, status: 'error', errorMessage: msg, hint: info?.hint || '' });
+					const words = info?.api
+						? apiErrorText($_, { code: info.code, message: msg, data: info.data })
+						: failureText($_, { ...info, type: info?.code, message: msg });
+					update({ content: answer, status: 'error', errorMessage: words.message || msg, hint: words.hint });
 					if (info?.code === SESSION_EXPIRED) fail({ code: SESSION_EXPIRED });
 				}
 			},
@@ -623,11 +619,12 @@
 		}
 	}
 
-	/** @param {string} code */
+	/** Why a stored turn failed, from its code (X26). @param {string} code */
 	function chatErrorText(code) {
-		return code === 'model_error'
-			? $_('workshop.modelError', { default: 'The model service returned an error instead of an answer.' })
-			: $_('workshop.turnFailed', { default: 'This message got no answer.' });
+		return (
+			failureText($_, { type: code }).message ||
+			$_('workshop.turnFailed', { default: 'This message got no answer.' })
+		);
 	}
 
 	/** @type {Array<{n: number, label: string}>} */

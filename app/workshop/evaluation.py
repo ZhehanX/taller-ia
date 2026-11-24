@@ -73,6 +73,13 @@ DEFAULT_RUBRIC = {
     ],
 }
 
+def default_rubric(lang: str = "en") -> dict:
+    """The default rubric in one of the wizard's languages (X27)."""
+    from . import default_rubrics
+    return {"es": default_rubrics.ES, "ca": default_rubrics.CA,
+            "eu": default_rubrics.EU}.get(lang, DEFAULT_RUBRIC)
+
+
 # The step-6 questions, worded as the student reads them in English
 # (frontend/src/lib/locales/en.json, reflectionQ1-3; a test keeps them equal,
 # X29). The model is told the question the student answered.
@@ -532,26 +539,34 @@ def finish(prepared: dict, completion) -> dict:
     an exception: a submission must not fail because feedback could not be
     generated."""
     rubric, trace = prepared["rubric"], prepared["trace"]
+    # error_code and notes[].code are what the SPA translates (X26); the
+    # English error_message stays as the fallback, and for the teacher.
     if isinstance(completion, lamb_client.LambError):
         e = completion
         trace["error"] = {**e.to_dict(), "detail": e.detail}
         return {"status": "failed", "error_message": e.message, "hint": e.hint,
+                "error_code": e.kind, "hint_code": e.hint_code,
                 "criteria": [], "trace": trace, "model": None}
     trace["model"] = completion.model
     trace["raw"] = completion.content
     try:
         data, note = parse_evaluation_json(completion.content)
     except ValueError as e:
-        return {"status": "failed", "error_message": str(e), "criteria": [],
-                "trace": trace, "model": completion.model}
+        return {"status": "failed", "error_message": str(e), "error_code": "unreadable",
+                "criteria": [], "trace": trace, "model": completion.model}
     result = normalize_evaluation(data, rubric)
     diag = result["diagnostics"]
-    notes = [note] if note else []
+    notes, texts = [], []
+    if note:
+        notes.append({"code": "cut_off"})
+        texts.append(note)
     if diag["rubric_total"] and diag["matched"] < diag["rubric_total"]:
-        notes.append(f"{diag['matched']} of {diag['rubric_total']} rubric criteria could be graded; "
+        notes.append({"code": "partial", "matched": diag["matched"], "total": diag["rubric_total"]})
+        texts.append(f"{diag['matched']} of {diag['rubric_total']} rubric criteria could be graded; "
                      "the model did not score the rest.")
     if not diag["matched"]:
         return {**result, "status": "failed", "trace": trace, "model": completion.model,
+                "error_code": "no_criteria",
                 "error_message": "The model did not grade any criterion of this rubric. Try again."}
-    return {**result, "status": "completed", "error_message": " ".join(notes) or None,
-            "trace": trace, "model": completion.model}
+    return {**result, "status": "completed", "error_message": " ".join(texts) or None,
+            "notes": notes, "trace": trace, "model": completion.model}

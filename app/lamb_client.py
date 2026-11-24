@@ -59,20 +59,23 @@ class LambError(RuntimeError):
     kind: unauthorized | forbidden | rate_limited | rejected | unavailable |
           http_error | unreachable | timeout | model_error
     message is safe to show a student; detail (LAMB's own text, possibly a
-    traceback) is for the trace and the logs only."""
+    traceback) is for the trace and the logs only. `kind` and `hint_code`
+    let the SPA say message and hint in the student's language (X26); the
+    English texts are the fallback."""
 
     def __init__(self, kind: str, message: str, status: int | None = None,
-                 detail: str = "", hint: str = ""):
+                 detail: str = "", hint: str = "", hint_code: str = ""):
         super().__init__(message)
         self.kind = kind
         self.message = message
         self.status = status
         self.detail = detail
         self.hint = hint
+        self.hint_code = hint_code
 
     def to_dict(self) -> dict:
         return {"kind": self.kind, "message": self.message, "status": self.status,
-                "hint": self.hint}
+                "hint": self.hint, "hint_code": self.hint_code}
 
 
 @dataclass
@@ -124,14 +127,14 @@ def _http_error(resp: httpx.Response) -> LambError:
 
 def model_error(content: str) -> LambError:
     """LambError for an answer that is really an "[Ollama Error] ..." text."""
-    hint = ""
+    hint, code = "", ""
     if "Timeout" in content:
-        hint = "The model took too long to answer."
+        hint, code = "The model took too long to answer.", "model_timeout"
     elif "400" in content:
-        hint = ("The model service refused the request. This usually means the text "
-                "is longer than the model can read: try a shorter document.")
+        hint, code = ("The model service refused the request. This usually means the text "
+                      "is longer than the model can read: try a shorter document."), "model_too_long"
     return LambError("model_error", "The model service returned an error instead of an answer.",
-                     detail=content[:2000], hint=hint)
+                     detail=content[:2000], hint=hint, hint_code=code)
 
 
 def _request(payload: dict):

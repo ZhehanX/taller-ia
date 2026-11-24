@@ -63,7 +63,12 @@ protocol = TextToolProtocol(os.getenv("WORKSHOP_TOOL_CALL_STYLE", "tag"))
 
 
 class NotReady(Exception):
-    """The deployment or the activity is not set up for this action."""
+    """The deployment or the activity is not set up for this action.
+    `reason` lets the SPA say why in the student's language (X26)."""
+
+    def __init__(self, message: str, reason: str = ""):
+        super().__init__(message)
+        self.reason = reason
 
 
 class RateLimited(Exception):
@@ -182,7 +187,8 @@ def scope(session) -> tuple[int, str, str]:
 def engine_model() -> str:
     model = settings_store.get("engine_model")
     if not model:
-        raise NotReady("The workshop engine is not configured: set it on the tool's /admin page.")
+        raise NotReady("The workshop engine is not configured: set it on the tool's /admin page.",
+                       "engine_missing")
     return model
 
 
@@ -347,8 +353,8 @@ def probe(session, query_text: str) -> dict:
     check_rate(uid, rlid, guid, "probe")
     kb = retriever(uid, rlid, guid)
     if kb is None:
-        raise NotReady(_NOT_SEARCHABLE.get(kb_status(uid, rlid, guid)["status"],
-                                           "Your document cannot be searched."))
+        status = kb_status(uid, rlid, guid)["status"]
+        raise NotReady(_NOT_SEARCHABLE.get(status, "Your document cannot be searched."), f"kb_{status}")
     with one_at_a_time("probe", (uid, rlid, guid)):
         chunks = kb.search(query_text, RETRIEVAL_K)
     result = {**kb.last, "results": [
@@ -421,7 +427,7 @@ class _Turn:
             try:
                 self.retrieved = self.kb.search(message, RETRIEVAL_K)
             except kb_client.KbError as e:
-                raise NotReady(f"Your document's knowledge base is not available: {e}") from e
+                raise NotReady(f"Your document's knowledge base is not available: {e}", "kb_down") from e
             self.retrieval = self.kb.last
         self.rounds: list[ToolRound] = []
         self.budget, self.counter = budget(input_cap), counter()
@@ -582,7 +588,8 @@ async def _chat_stream(turn: _Turn, turn_id: int, trace):
                 raise LambError(
                     "tool_limit",
                     f"The model kept calling tools and did not answer within {MAX_TOOL_ROUNDS} tool calls.",
-                    hint="Ask again more simply, or change the instructions or the tools.")
+                    hint="Ask again more simply, or change the instructions or the tools.",
+                    hint_code="simpler")
             yield frames.sse({"type": "tool_event", "data": {
                 "type": "tool", "name": call.name, "args": call.arguments, "round": round_no + 1}})
             # kb_search asks the kb-server: not on the event loop (X4).
@@ -597,7 +604,7 @@ async def _chat_stream(turn: _Turn, turn_id: int, trace):
             # An empty reply would be stored as an answer and then dropped from
             # the next request, which would carry two user messages in a row (X14).
             raise LambError("empty_answer", "The model sent an empty answer.",
-                            hint="Send the message again.")
+                            hint="Send the message again.", hint_code="send_again")
         answer = "".join(shown)
         data = {**trace.to_dict(), "tool_rounds": rounds_log}
         sent = [{"name": log["name"], "call": r.call, "result": r.result}
@@ -616,7 +623,8 @@ async def _chat_stream(turn: _Turn, turn_id: int, trace):
                 "error": {**e.to_dict(), "detail": e.detail}}
         store.fail_turn(turn_id, e.kind, traces.save(uid, rlid, guid, "chat", data), "".join(shown))
         finished = True
-        yield frames.sse(frames.error(e.message, e.kind, e.hint))
+        yield frames.sse(frames.error(e.message, e.kind, e.hint, e.hint_code,
+                                      **({"limit": MAX_TOOL_ROUNDS} if e.kind == "tool_limit" else {})))
     except ContextOverflow as e:
         # A tool round made the request too long to send.
         store.fail_turn(turn_id, "context_overflow",
@@ -627,7 +635,8 @@ async def _chat_stream(turn: _Turn, turn_id: int, trace):
             "The tool results made the request longer than the model can read.",
             "context_overflow",
             " ".join(filter(None, [f"About {e.needed} tokens; the limit is {e.limit}.",
-                                   overflow_hint(e)]))))
+                                   overflow_hint(e)])),
+            "overflow", needed=e.needed, limit=e.limit, step5_cap=bool(overflow_hint(e))))
     finally:
         if not finished:
             # The student pressed Stop (the stream was cancelled or closed) or

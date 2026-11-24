@@ -29,7 +29,7 @@
  * @param {(data: {ahead: number}) => void} [handlers.onQueue]
  * @param {(messages: Array<Object>) => void} [handlers.onToolMessages]
  * @param {() => void} [handlers.onDone]
- * @param {(msg: string, info: {code?: string, hint?: string, status?: number}) => void} [handlers.onError]
+ * @param {(msg: string, info: {code?: string, hint?: string, status?: number, data?: any, api?: boolean, [k: string]: any}) => void} [handlers.onError]
  * @param {AbortSignal} [signal]
  */
 export async function sendWorkshopChat({ api, message, ragMode = 'on', inputCap = null }, handlers = {}, signal) {
@@ -42,10 +42,14 @@ export async function sendWorkshopChat({ api, message, ragMode = 'on', inputCap 
 		// AbortError on Stop / unmount is expected; do not surface as an error.
 		if (e?.name === 'AbortError') return;
 		if (onError) {
+			// Refused before the stream started: an API error (`api`), whose
+			// `data` carries what the page needs to word it (X26).
 			onError(e?.message || 'Request failed', {
 				code: e?.code,
 				status: e?.status,
-				hint: e?.data?.hint || ''
+				hint: e?.data?.hint || '',
+				data: e?.data || {},
+				api: true
 			});
 			return;
 		}
@@ -98,6 +102,7 @@ export async function sendWorkshopChat({ api, message, ragMode = 'on', inputCap 
 						// "streaming…" forever.
 						if (onError) {
 							onError(data.data?.message || 'Generation failed.', {
+								...(data.data || {}),
 								code: data.data?.type,
 								hint: data.data?.hint || ''
 							});

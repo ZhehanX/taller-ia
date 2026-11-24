@@ -106,7 +106,7 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
         # PDF / Word conversion takes seconds: not on the event loop (X4).
         text = await run_in_threadpool(documents.extract_text, file.filename or "", data)
     except documents.DocumentError as e:
-        return _error(413 if e.code == "too_large" else 422, e.code, e.message)
+        return _error(413 if e.code == "too_large" else 422, e.code, e.message, **e.values)
     scope = service.scope(session)
     name = file.filename or "document"
     if (row := store.get_assistant(*scope)) is not None and row["document_text"] is not None:
@@ -186,7 +186,7 @@ async def probe(request: Request):
     try:
         return await run_in_threadpool(service.probe, session, query)  # the kb-server (X4)
     except service.NotReady as e:
-        return _error(409, "not_ready", str(e))
+        return _error(409, "not_ready", str(e), reason=e.reason)
     except service.RateLimited as e:
         return _error(429, "rate_limited", str(e), reason=e.reason)
     except kb_client.KbError as e:
@@ -207,14 +207,15 @@ async def chat(request: Request):
         stream = await run_in_threadpool(service.start_chat, session, message, rag_mode,
                                          _input_cap(body))
     except service.NotReady as e:
-        return _error(409, "not_ready", str(e))
+        return _error(409, "not_ready", str(e), reason=e.reason)
     except service.RateLimited as e:
         return _error(429, "rate_limited", str(e), reason=e.reason)
     except ContextOverflow as e:
         return _error(413, "context_overflow",
                       "This message does not fit in what the model can read, even without "
                       "the document and the earlier messages. Write a shorter message.",
-                      needed=e.needed, limit=e.limit, hint=service.overflow_hint(e))
+                      needed=e.needed, limit=e.limit, hint=service.overflow_hint(e),
+                      step5_cap=bool(service.overflow_hint(e)))
     return StreamingResponse(stream, media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
@@ -249,7 +250,7 @@ async def feedback(request: Request):
     try:
         return await service.formative_feedback(session)
     except service.NotReady as e:
-        return _error(409, "not_ready", str(e))
+        return _error(409, "not_ready", str(e), reason=e.reason)
     except service.RateLimited as e:
         return _error(429, "rate_limited", str(e), reason=e.reason)
 

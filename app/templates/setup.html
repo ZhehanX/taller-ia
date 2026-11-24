@@ -1,78 +1,82 @@
 {% extends "base.html" %}
-{% block title %}Workshop setup{% endblock %}
+{% block title %}{{ t('setup.title') }}{% endblock %}
 {% block content %}
-  <h1>Set up this AI Workshop</h1>
+  <h1>{{ t('setup.heading') }}</h1>
   <p id="setup-error" class="error" {% if not error %}hidden{% endif %}>{{ error or '' }}</p>
   <form id="setup-form">
-    <label>Activity title
+    <label>{{ t('setup.activity_title') }}
       <input name="title" value="{{ activity['title'] if activity else '' }}" required>
     </label>
 
     <section class="card">
-      <h2>Model</h2>
+      <h2>{{ t('setup.model') }}</h2>
       {% if engine %}
-        <p>Every request goes to the workshop engine <code>{{ engine }}</code>, a LAMB
-           assistant that passes the students' requests through unchanged. It is set
-           for the whole tool on the admin page, not per activity.</p>
+        <p>{{ t('setup.engine', engine=engine) }}</p>
       {% else %}
-        <p class="error">The tool has no workshop engine yet: ask the administrator to set
-           it on the tool's /admin page. Students cannot chat until then.</p>
+        <p class="error">{{ t('setup.no_engine') }}</p>
       {% endif %}
-      <label>What students are told about the model (shown before they start)
+      <label>{{ t('setup.model_note') }}
         <textarea name="consent_model_note" rows="3"
-          placeholder="e.g. The model runs on the university's LAMB server (qwen3.5:9b through Ollama); messages are not sent to external companies.">{{ settings.consent_model_note }}</textarea>
+          placeholder="{{ t('setup.model_note_example') }}">{{ settings.consent_model_note }}</textarea>
       </label>
     </section>
 
     <section class="card">
-      <h2>Formative feedback rubric</h2>
-      <p class="muted">When a student submits, the engine reads their work and this rubric
-         and gives feedback per criterion. It is a suggestion for the student: it never
-         reaches the gradebook. JSON in this shape:</p>
+      <h2>{{ t('setup.rubric') }}</h2>
+      <p class="muted">{{ t('setup.rubric_about') }}</p>
       <pre class="muted">{{ rubric_shape }}</pre>
       <textarea name="rubric" rows="18" spellcheck="false" style="font-family: monospace; width: 100%">{{ rubric_json }}</textarea>
-      <button type="button" id="rubric-default">Reset to the default rubric</button>
+      <div class="row">
+        <select id="rubric-language" aria-label="{{ t('setup.rubric_language') }}">
+          {% for code, name in rubric_languages %}
+            <option value="{{ code }}" {{ 'selected' if code == lang else '' }}>{{ name }}</option>
+          {% endfor %}
+        </select>
+        <button type="button" id="rubric-default">{{ t('setup.rubric_reset') }}</button>
+      </div>
     </section>
 
     <section class="card">
-      <h2>Before the students</h2>
+      <h2>{{ t('setup.before_students') }}</h2>
       <label class="row">
         <input type="checkbox" name="teacher_first" {{ 'checked' if settings.teacher_first else '' }}>
-        Students wait until I have tried the workshop myself and submitted it
+        {{ t('setup.teacher_first') }}
       </label>
-      <p class="muted">You can open the wizard from the dashboard (“Try the workshop
-         yourself”). Your own work is kept apart and is not in the student list.</p>
+      <p class="muted">{{ t('setup.teacher_first_about') }}</p>
     </section>
 
     <section class="card">
-      <h2>Grades</h2>
+      <h2>{{ t('setup.grades') }}</h2>
       <label class="row">
         <input type="checkbox" name="grading_enabled"
           {{ 'checked' if activity and activity['grading_enabled'] else '' }}>
-        Enable grade passback
+        {{ t('setup.grade_passback') }}
       </label>
     </section>
 
-    <button type="submit">Save</button>
+    <button type="submit">{{ t('setup.save') }}</button>
   </form>
   <script>
     // Header token, never the cookie: another launch in this browser may have
-    // replaced it (plan §0.1).
+    // replaced it (plan §0.1), and only the header is accepted (X3).
     const token = {{ session_token|tojson }};
-    const defaultRubric = {{ default_rubric_json|tojson }};
+    const lang = {{ lang|tojson }};
+    const defaultRubrics = {{ default_rubrics|tojson }};
+    const couldNotSave = {{ t('setup.could_not_save')|tojson }};
     document.getElementById('rubric-default').onclick = () => {
-      document.querySelector('textarea[name=rubric]').value = defaultRubric;
+      const chosen = document.getElementById('rubric-language').value;
+      document.querySelector('textarea[name=rubric]').value = defaultRubrics[chosen];
     };
     document.getElementById('setup-form').addEventListener('submit', async (e) => {
       e.preventDefault();
-      const res = await fetch('/setup', {
+      const res = await fetch('/setup?lang=' + encodeURIComponent(lang), {
         method: 'POST', body: new FormData(e.target), credentials: 'omit',
         headers: { 'X-Session-Token': token },
       });
       const data = await res.json();
       const err = document.getElementById('setup-error');
       if (data.ok) { window.location = data.redirect; return; }
-      err.textContent = data.error || 'Could not save.';
+      err.textContent = data.error || couldNotSave;
       err.hidden = false;
       window.scrollTo(0, 0);
     });

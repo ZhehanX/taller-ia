@@ -32,8 +32,12 @@ def observability(trace: Trace, phase: str, rag_mode: str) -> dict:
                      **data}}
 
 
-def error(message: str, kind: str = "internal_error", hint: str = "") -> dict:
-    return {"type": "error", "data": {"message": message, "type": kind, "hint": hint}}
+def error(message: str, kind: str = "internal_error", hint: str = "", hint_code: str = "",
+          **values) -> dict:
+    """`type` and `hint_code` are what the SPA translates (X26); `values`
+    fill its text (a limit, a number of tokens)."""
+    return {"type": "error", "data": {"message": message, "type": kind, "hint": hint,
+                                      "hint_code": hint_code, **values}}
 
 
 def sse(frame: dict) -> str:

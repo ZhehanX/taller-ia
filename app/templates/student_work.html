@@ -1,21 +1,22 @@
 {% extends "base.html" %}
-{% block title %}{{ person.full_name or 'Student' }} — workshop{% endblock %}
+{% block title %}{{ person.full_name or t('work.student') }} — {{ t('work.title') }}{% endblock %}
 {% block content %}
+  {% set q = '?session=' ~ session_token ~ '&lang=' ~ lang %}
   <h1>{{ person.full_name or person.email or ('user ' ~ person.user_id) }}</h1>
-  <p class="muted"><a href="/dashboard?session={{ session_token }}">← back to the dashboard</a>
-     · {{ person.user_turns }} answered message(s)
-     · {{ 'submitted ' ~ person.submitted_at[:16].replace('T', ' ') if person.submitted_at else 'not submitted' }}</p>
+  <p class="muted"><a href="/dashboard{{ q }}">← {{ t('work.back') }}</a>
+     · {{ t('work.answered', count=person.user_turns) }}
+     · {{ t('work.submitted', at=person.submitted_at[:16].replace('T', ' ')) if person.submitted_at else t('work.not_submitted') }}</p>
 
   <section class="card">
-    <h2>Formative feedback (a suggestion for the student, never sent to the gradebook)</h2>
+    <h2>{{ t('work.feedback') }}</h2>
     {% if not feedback %}
-      <p class="muted">None yet.</p>
+      <p class="muted">{{ t('work.none_yet') }}</p>
     {% elif feedback.status != 'completed' %}
-      <p class="error">Could not be generated: {{ feedback.error_message }}</p>
+      <p class="error">{{ t('work.failed') }} {{ feedback.error_message }}</p>
     {% else %}
       {% if feedback.total_score is not none %}
-        <p>Suggested score: <strong>{{ '%g' % feedback.total_score }}</strong> / {{ '%g' % feedback.max_score }}
-           <span class="muted">(the model's reading of the student's own text, which a student can try to influence)</span></p>
+        <p>{{ t('work.suggested') }} <strong>{{ '%g' % feedback.total_score }}</strong> / {{ '%g' % feedback.max_score }}
+           <span class="muted">({{ t('work.influence') }})</span></p>
       {% endif %}
       <ul>
         {% for c in feedback.criteria %}
@@ -24,44 +25,42 @@
       </ul>
       {% if feedback.overall_feedback %}<p>{{ feedback.overall_feedback }}</p>{% endif %}
       {% if feedback.error_message %}<p class="muted">{{ feedback.error_message }}</p>{% endif %}
-      <p class="muted">Model: {{ feedback.model or '—' }} · {{ feedback.created_at }}</p>
+      <p class="muted">{{ t('work.model') }} {{ feedback.model or '—' }} · {{ feedback.created_at }}</p>
     {% endif %}
   </section>
 
   <section class="card">
-    <h2>Delete this student's data</h2>
-    <p class="muted">At the student's or a parent's request: their work in this activity
-       (assistant, document and its knowledge base, conversations, reflection, feedback),
-       their enrollment and the grade saved here. The LMS keeps the grades it has received.</p>
-    <button id="delete-student">Delete this student's data</button>
+    <h2>{{ t('work.delete') }}</h2>
+    <p class="muted">{{ t('work.delete_about') }}</p>
+    <button id="delete-student">{{ t('work.delete') }}</button>
     <p id="delete-result" class="error" hidden></p>
   </section>
 
   {% if sent %}
   <section class="card">
-    <h2>What the latest feedback run sent the model</h2>
+    <h2>{{ t('work.sent') }}</h2>
     {% if sent_cut and (sent_cut.tool_results_left_out or sent_cut.answers_shortened or sent_cut.turns_left_out) %}
-      <p class="muted">Cut to fit what the model can read: tool results, the end of long answers
-         or turns in the middle were left out; the text says where.</p>
+      <p class="muted">{{ t('work.sent_cut') }}</p>
     {% endif %}
     <pre style="white-space: pre-wrap">{{ sent.content }}</pre>
   </section>
   {% endif %}
 
   <section class="card">
-    <h2>The whole work</h2>
+    <h2>{{ t('work.whole') }}</h2>
     <pre style="white-space: pre-wrap">{{ transcript }}</pre>
   </section>
 
   <script>
     const token = {{ session_token|tojson }};
+    const text = {{ {'confirm': t('work.delete_confirm'), 'failed': t('work.delete_failed')}|tojson }};
     document.getElementById('delete-student').addEventListener('click', async () => {
-      if (!confirm('Delete all the data of this student in this activity? This cannot be undone.')) return;
+      if (!confirm(text.confirm)) return;
       const res = await fetch({{ ('/dashboard/student/' ~ person.user_id ~ '/delete')|tojson }}, {
         method: 'POST', credentials: 'omit', headers: { 'X-Session-Token': token } });
-      if (res.ok) { window.location = '/dashboard?session=' + encodeURIComponent(token); return; }
+      if (res.ok) { window.location = {{ ('/dashboard' ~ q)|tojson }}; return; }
       const out = document.getElementById('delete-result');
-      out.textContent = 'Could not delete (' + res.status + ').';
+      out.textContent = text.failed.replace('{status}', res.status);
       out.hidden = false;
     });
   </script>
