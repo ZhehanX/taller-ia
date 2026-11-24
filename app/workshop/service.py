@@ -41,7 +41,7 @@ from .. import lamb_client, settings_store
 from ..lamb_client import LambError
 from . import evaluation, frames, kb_client, retention, store, tools
 from .assembler import AssistantConfig, Budget, ContextOverflow, Document, ToolRound, build
-from .text_tools import TextToolProtocol
+from .text_tools import CALL_START, TextToolProtocol, may_become_call
 from .tokens import TokenCounter
 
 logger = logging.getLogger("workshop")
@@ -460,6 +460,20 @@ def _marker_prefix(text: str) -> int:
     return 0
 
 
+def _split_held(held: str) -> tuple[str, str]:
+    """(what can be shown now, what to keep holding back). Text is held from
+    the first "<tool" that is or may still become a call; a "<tool" that
+    cannot ("<toolbar>") is shown like any text (X16), and so is everything
+    but an end that may be the start of the marker."""
+    pos = 0
+    while (at := held.find(CALL_MARKER, pos)) >= 0:
+        if may_become_call(held[at:]):
+            return held[:at], held[at:]
+        pos = at + 1
+    cut = len(held) - _marker_prefix(held)
+    return held[:cut], held[cut:]
+
+
 class _Reply:
     """What _relay read: the model's reply, and the call it ended with."""
     text = ""
@@ -488,29 +502,22 @@ async def _relay(trace, tools_on: bool, shown: list[str], out: _Reply):
                 yield _content(delta.content)
                 continue
             held += delta.content
-            at = held.find(CALL_MARKER)
-            if at >= 0:
-                if at:
-                    shown.append(held[:at])
-                    yield _content(held[:at])
-                    held = held[at:]
+            show, held = _split_held(held)
+            if show:
+                shown.append(show)
+                yield _content(show)
+            if held.startswith(CALL_MARKER):
                 call = protocol.find_call(held)
                 if call is not None:
                     out.text, out.call = reply[:len(reply) - len(held)] + held[:call.end], call
                     return
-                continue
-            keep = _marker_prefix(held)
-            if len(held) > keep:
-                shown.append(held[:len(held) - keep])
-                yield _content(held[:len(held) - keep])
-                held = held[len(held) - keep:]
     if held and (call := protocol.find_call(held, at_end=True)) is not None:
         out.text, out.call = reply[:len(reply) - len(held)] + held[:call.end], call
         return
     if held:
         shown.append(held)
         yield _content(held)
-        if CALL_MARKER in held:
+        if CALL_START.search(held):
             yield frames.sse({"type": "tool_event", "data": {"type": "tool_malformed"}})
     out.text, out.call = reply, None
 
@@ -557,14 +564,23 @@ async def _chat_stream(turn: _Turn, turn_id: int, trace):
             frame = frames.observability(trace, "request", turn.rag_mode)
             frame["data"]["round"] = round_no
             yield frames.sse(frame)
-            tools_on = turn.tools_on and round_no < MAX_TOOL_ROUNDS
             out = _Reply()
-            async with contextlib.aclosing(_at_the_model(trace, tools_on, shown, out)) as relayed:
+            # Calls are caught in the last round too: shown, a call is not an
+            # answer (X15).
+            async with contextlib.aclosing(_at_the_model(trace, turn.tools_on, shown, out)) as relayed:
                 async for piece in relayed:
                     yield piece
             reply, call = out.text, out.call
             if call is None:
                 break
+            if round_no == MAX_TOOL_ROUNDS:
+                yield frames.sse({"type": "tool_event", "data": {
+                    "type": "tool_limit", "name": call.name, "args": call.arguments,
+                    "round": round_no + 1, "limit": MAX_TOOL_ROUNDS}})
+                raise LambError(
+                    "tool_limit",
+                    f"The model kept calling tools and did not answer within {MAX_TOOL_ROUNDS} tool calls.",
+                    hint="Ask again more simply, or change the instructions or the tools.")
             yield frames.sse({"type": "tool_event", "data": {
                 "type": "tool", "name": call.name, "args": call.arguments, "round": round_no + 1}})
             # kb_search asks the kb-server: not on the event loop (X4).
@@ -575,6 +591,11 @@ async def _chat_stream(turn: _Turn, turn_id: int, trace):
             turn.rounds.append(ToolRound(reply, protocol.format_result(call, result, ok)))
             rounds_log.append({"name": call.name, "args": call.arguments, "ok": ok,
                                "result": result, "call_text": reply})
+        if not reply.strip():
+            # An empty reply would be stored as an answer and then dropped from
+            # the next request, which would carry two user messages in a row (X14).
+            raise LambError("empty_answer", "The model sent an empty answer.",
+                            hint="Send the message again.")
         answer = "".join(shown)
         data = {**trace.to_dict(), "tool_rounds": rounds_log}
         sent = [{"name": log["name"], "call": r.call, "result": r.result}
@@ -591,13 +612,14 @@ async def _chat_stream(turn: _Turn, turn_id: int, trace):
         logger.warning("chat turn %s failed: %s (%s)", turn_id, e.kind, e.detail[:300])
         data = {**trace.to_dict(), "tool_rounds": rounds_log,
                 "error": {**e.to_dict(), "detail": e.detail}}
-        store.fail_turn(turn_id, e.kind, traces.save(uid, rlid, guid, "chat", data))
+        store.fail_turn(turn_id, e.kind, traces.save(uid, rlid, guid, "chat", data), "".join(shown))
         finished = True
         yield frames.sse(frames.error(e.message, e.kind, e.hint))
     except ContextOverflow as e:
         # A tool round made the request too long to send.
         store.fail_turn(turn_id, "context_overflow",
-                        traces.save(uid, rlid, guid, "chat", {**trace.to_dict(), "tool_rounds": rounds_log}))
+                        traces.save(uid, rlid, guid, "chat", {**trace.to_dict(), "tool_rounds": rounds_log}),
+                        "".join(shown))
         finished = True
         yield frames.sse(frames.error(
             "The tool results made the request longer than the model can read.",
@@ -611,7 +633,8 @@ async def _chat_stream(turn: _Turn, turn_id: int, trace):
             # No await here: the task may be cancelled.
             store.fail_turn(turn_id, "aborted",
                             traces.save(uid, rlid, guid, "chat",
-                                        {**trace.to_dict(), "tool_rounds": rounds_log}))
+                                        {**trace.to_dict(), "tool_rounds": rounds_log}),
+                            "".join(shown))
 
 
 # --- step 6 --------------------------------------------------------------------------

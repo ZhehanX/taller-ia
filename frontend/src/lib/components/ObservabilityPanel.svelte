@@ -581,6 +581,9 @@
 						{#each toolEvents as t, i (t.type + (t.name ?? '') + i)}
 							{#if t.type === 'tool_malformed'}
 								<p class="text-amber-700" data-testid="tool-malformed">⚠ {$_('workshop.toolMalformed', { default: 'The model began a tool call but did not follow the format, so its text was taken as the answer.' })}</p>
+							{:else if t.type === 'tool_limit'}
+								<!-- A call past the last round is not run, nor shown as the answer (X15) -->
+								<p class="text-amber-700" data-testid="tool-limit">⚠ {$_('workshop.toolLimit', { values: { limit: t.limit }, default: `The model asked for another tool call after ${t.limit}; it was not run, and the message got no answer.` })}</p>
 							{:else}
 								<div class="flex gap-2 items-baseline" data-testid="tool-event">
 									<span>{toolIcon(t)}</span>

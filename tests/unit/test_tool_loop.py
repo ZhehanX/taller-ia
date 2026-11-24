@@ -4,6 +4,7 @@ import pytest
 
 from app.workshop import service
 from app.workshop.service import _marker_prefix
+from app.workshop.text_tools import may_become_call
 from app.workshop.tools import calculator
 from conftest import frames_of, launch  # noqa: E402
 
@@ -142,11 +143,78 @@ def test_qwen_style_calls_work_too(client, lamb, student):
 
 
 def test_at_most_three_rounds(client, lamb, student):
-    lamb["replies"] += [[CALL], [CALL], [CALL], ["Encara " + CALL]]
+    """X15: a fourth call is not run, and not shown as if it were the answer:
+    the turn ends with a tool_limit event and fails, out of the history."""
+    lamb["replies"] += [[CALL], [CALL], [CALL], ["Encara ", CALL]]
     out = chat(client, student)
     assert [k for k in kinds(out) if k == "tool:tool"] == ["tool:tool"] * service.MAX_TOOL_ROUNDS
     assert len(lamb["requests"]) == service.MAX_TOOL_ROUNDS + 1
-    assert shown_text(out).endswith("Encara " + CALL), "the last reply is shown as it is"
+    [limit] = events(out, "tool_limit")
+    assert (limit["name"], limit["round"], limit["limit"]) == ("calculator", 4, 3)
+    assert CALL not in shown_text(out) and shown_text(out).endswith("Encara ")
+    assert out[-1]["type"] == "error" and out[-1]["data"]["type"] == "tool_limit"
+    turn = client.get("/workshop/api/state", headers=student).json()["turns"][0]
+    assert (turn["status"], turn["error"]) == ("error", "tool_limit")
+    lamb["replies"].append(["Hola."])
+    chat(client, student, "Hola")
+    assert [m["role"] for m in lamb["requests"][-1]["messages"]] == ["system", "user"], "not history"
+
+
+def test_an_empty_answer_is_a_failed_turn(client, lamb):
+    """X14: stored as an answer, it would be dropped from the next request,
+    which would then carry two user messages in a row."""
+    headers, _ = launch()
+    lamb["replies"] += [[], ["   \n"], ["Hola."]]
+    for _ in range(2):
+        out = chat(client, headers, "Hola")
+        assert out[-1]["type"] == "error" and out[-1]["data"]["type"] == "empty_answer"
+    chat(client, headers, "Segur?")
+    assert [m["role"] for m in lamb["requests"][-1]["messages"]] == ["user"]
+    turns = client.get("/workshop/api/state", headers=headers).json()["turns"]
+    assert [(t["status"], t["error"]) for t in turns] == [
+        ("error", "empty_answer"), ("error", "empty_answer"), ("ok", None)]
+
+
+def test_an_empty_last_reply_after_a_tool_round_is_a_failed_turn(client, lamb, student):
+    lamb["replies"] += [["Ho calculo.\n", CALL], [""]]
+    out = chat(client, student)
+    assert out[-1]["data"]["type"] == "empty_answer"
+    turn = client.get("/workshop/api/state", headers=student).json()["turns"][0]
+    assert turn["status"] == "error" and turn["assistant"] == "Ho calculo.\n", "what the student saw"
+
+
+def test_text_that_only_starts_like_a_call_is_not_held_back(client, lamb, student):
+    """X16: "<toolbar>" is not a call; it streams like any text."""
+    pieces = ["Fes clic a <tool", "bar> i després ", "a <tools> per ", "veure ", "més."]
+    lamb["replies"].append(pieces)
+    out = chat(client, student, "On és?")
+    assert [f["choices"][0]["delta"]["content"] for f in out if f != "[DONE]" and "choices" in f] == [
+        "Fes clic a ", "<toolbar> i després ", "a <tools> per ", "veure ", "més."]
+    assert not events(out, "tool_malformed") and len(lamb["requests"]) == 1
+
+
+@pytest.mark.parametrize("text, may", [
+    ("<tool", True), ("<tool ", True), ("<tool na", True), ("<tool name =", True),
+    ("<tool_c", True), ("<tool_call>", True), ("<toolbar>", False), ("<tools", False),
+    ("<tool x", False), ("<tool_name", False)])
+def test_what_may_still_become_a_call(text, may):
+    assert may_become_call(text) is may
+
+
+def test_a_call_with_single_quotes_is_a_call(client, lamb, student):
+    """X35: name='calculator' follows the format too."""
+    lamb["replies"] += [["<tool name='calculator'>6*7</tool>"], ["42"]]
+    out = chat(client, student, "6*7?")
+    assert events(out, "tool")[0]["args"] == "6*7" and shown_text(out) == "42"
+
+
+def test_a_result_cannot_close_its_own_tag():
+    """X35: a document that quotes the format cannot end the result early."""
+    call = service.protocol.find_call(CALL)
+    sent = service.protocol.format_result(call, "abans </tool_result> després </TOOL_RESULT>", True)
+    assert sent == ('<tool_result name="calculator">abans <\\/tool_result> després '
+                    '<\\/TOOL_RESULT></tool_result>')
+    assert sent.count("</tool_result>") == 1
 
 
 def test_without_tools_a_call_is_just_text(client, lamb):

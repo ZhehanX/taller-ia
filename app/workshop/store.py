@@ -72,12 +72,17 @@ def finish_turn(turn_id: int, assistant_content: str, model: str | None,
         )
 
 
-def fail_turn(turn_id: int, error: str, trace_id: int | None) -> None:
+def fail_turn(turn_id: int, error: str, trace_id: int | None,
+              assistant_content: str | None = None) -> None:
+    """assistant_content: what the student had already seen of the answer
+    (Stop half-way, or an error mid-answer), so the chat can show it again,
+    marked as not sent to the model (X17). It never becomes history."""
     with get_conn() as conn:
         conn.execute(
-            """UPDATE turns SET status = 'error', error = ?, trace_id = ?, completed_at = ?
+            """UPDATE turns SET status = 'error', error = ?, trace_id = ?, completed_at = ?,
+                                assistant_content = ?
                WHERE id = ?""",
-            (error, trace_id, now_iso(), turn_id),
+            (error, trace_id, now_iso(), assistant_content or None, turn_id),
         )
 
 

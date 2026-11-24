@@ -31,6 +31,7 @@
 	import RagComparison from '$lib/components/RagComparison.svelte';
 	import FormativeFeedback from '$lib/components/FormativeFeedback.svelte';
 	import ConsentNotice from '$lib/components/ConsentNotice.svelte';
+	import { answeredPairs, messagesFromTurns } from '$lib/components/logic/chatMessages.js';
 	import { sendWorkshopChat } from '$lib/services/workshopChatService.js';
 	import { createWorkshopApi, SESSION_EXPIRED } from '$lib/services/workshopApi.js';
 
@@ -87,6 +88,9 @@
 	let queuedAhead = $state(0);
 	/** @type {AbortController | null} */
 	let abortController = null;
+	/** Index of the answer being streamed, so Stop can mark it (X17). */
+	/** @type {number | null} */
+	let streamingSlot = null;
 	/** @type {any | null} */ let obsRequest = $state(null);
 	/** @type {any | null} */ let obsData = $state(null);
 	/** @type {Array<any>} */ let toolEvents = $state([]);
@@ -135,9 +139,9 @@
 		if (kbTimer) clearTimeout(kbTimer);
 	});
 
-	/** The A/B comparison reads the turns, oldest first (D3). */
+	/** The A/B comparison reads the answered turns, oldest first (D3). */
 	const comparisonHistory = $derived(
-		pairs(chatMessages).map((p, i) => ({
+		answeredPairs(chatMessages).map((p, i) => ({
 			turn: i + 1,
 			question: p.user,
 			ragMode: p.ragMode,
@@ -146,23 +150,6 @@
 			conversation: p.conversation
 		}))
 	);
-
-	/** @param {Array<any>} msgs */
-	function pairs(msgs) {
-		const out = [];
-		for (let i = 0; i < msgs.length - 1; i++) {
-			if (msgs[i].role === 'user' && msgs[i + 1].role === 'assistant' && msgs[i + 1].status !== 'error') {
-				out.push({
-					user: msgs[i].content,
-					answer: msgs[i + 1].content,
-					ragMode: msgs[i].ragMode || 'on',
-					retrieved: msgs[i].retrieved || 0,
-					conversation: msgs[i].conversation
-				});
-			}
-		}
-		return out;
-	}
 
 	/**
 	 * Server errors the page words itself, by their code: the server's own
@@ -195,32 +182,6 @@
 	function clearError() {
 		error = '';
 		errorHint = '';
-	}
-
-	/** @param {Array<any>} turns */
-	function messagesFromTurns(turns) {
-		const out = [];
-		let previous = null;
-		for (const t of turns || []) {
-			if (previous !== null && t.conversation !== previous) out.push({ role: 'divider', content: '' });
-			previous = t.conversation;
-			out.push({
-				role: 'user',
-				content: t.user,
-				ragMode: t.rag_mode,
-				retrieved: t.retrieved || 0,
-				conversation: t.conversation,
-				traceId: t.trace_id ?? null,
-				tokens: t.tokens ?? null,
-				toolCalls: t.tool_calls || 0
-			});
-			if (t.status === 'ok') {
-				out.push({ role: 'assistant', content: t.assistant || '', finishReason: t.finish_reason || null });
-			} else if (t.status === 'error' && t.error !== 'aborted') {
-				out.push({ role: 'assistant', content: '', status: 'error', errorCode: t.error });
-			}
-		}
-		return out;
 	}
 
 	onMount(async () => {
@@ -402,6 +363,7 @@
 			{ role: 'assistant', content: '' }
 		];
 		const slot = chatMessages.length - 1;
+		streamingSlot = slot;
 		chatInput = '';
 		chatView = 'chat';
 		shownTurn = null; // the panel follows the message being sent
@@ -464,6 +426,7 @@
 					streaming = false;
 					waitingForModel = false;
 					queuedAhead = 0;
+					streamingSlot = null;
 					abortController = null;
 					form.turnsOk += 1;
 				},
@@ -471,6 +434,7 @@
 					streaming = false;
 					waitingForModel = false;
 					queuedAhead = 0;
+					streamingSlot = null;
 					abortController = null;
 					update({ content: answer, status: 'error', errorMessage: msg, hint: info?.hint || '' });
 					if (info?.code === SESSION_EXPIRED) fail({ code: SESSION_EXPIRED });
@@ -501,6 +465,13 @@
 
 	function handleStop() {
 		abortController?.abort();
+		// The server stores the turn as aborted: what was shown stays, marked
+		// as not sent to the model again (X17).
+		if (streamingSlot !== null) {
+			const slot = streamingSlot;
+			chatMessages = chatMessages.map((m, i) => (i === slot ? { ...m, status: 'stopped' } : m));
+		}
+		streamingSlot = null;
 		streaming = false;
 		waitingForModel = false;
 		queuedAhead = 0;
@@ -815,6 +786,19 @@
 											{#if m.hint}<p class="text-xs mt-1">{m.hint}</p>{/if}
 											{#if m.content}<p class="text-xs mt-1 text-gray-500 whitespace-pre-wrap">{m.content}</p>{/if}
 										</div>
+										<p class="text-xs text-gray-500" data-testid="chat-not-history">
+											{$_('workshop.notInHistory', { default: 'Not sent to the model with your next messages.' })}
+										</p>
+									{:else if m.status === 'stopped' || m.status === 'pending'}
+										<!-- Not history: the model never reads it again (X17) -->
+										{#if m.content}
+											<div class="max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap bg-gray-50 text-gray-500 border border-dashed border-gray-300" data-testid="chat-assistant-stopped">{m.content}</div>
+										{/if}
+										<p class="text-xs text-gray-500" data-testid="chat-not-history">
+											{m.status === 'stopped'
+												? $_('workshop.stoppedNote', { default: 'Stopped. This answer is not sent to the model with your next messages.' })
+												: $_('workshop.pendingNote', { default: 'No answer yet (still running, or interrupted). Not sent to the model with your next messages.' })}
+										</p>
 									{:else}
 										<div
 											class="max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap {m.role === 'user'

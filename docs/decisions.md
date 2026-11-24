@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T22` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T23` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -448,6 +448,30 @@ running and the turn `pending`.
 - **LAMB's own error text stays out of the student's copy** (X9): the
   stored trace keeps `error.detail` (a 422 carries a traceback) for the
   logs; `GET /traces/{id}` leaves it out.
+
+### T23 — What counts as an answer, and what the chat says is not history
+
+2026-11-24, from the code review of 2026-11-14 (X14–X17, X35).
+
+- **An empty reply is a failed turn** (`empty_answer`, X14). Stored as an
+  answer, the assembler dropped the empty assistant message from the next
+  request, which then carried two user messages in a row. Also when the
+  empty reply comes after a tool round.
+- **A call after the last tool round is not an answer** (X15). Calls are
+  still caught in the last round, and one found there is neither run nor
+  shown: a `tool_limit` event, and the turn fails (`tool_limit`) with what
+  the student saw before the call. It used to be shown raw, as the answer.
+- **Text is held back only while it may become a call** (X16): after
+  `<tool`, only whitespace and `name=`, or `_call>`, keep it held.
+  `<toolbar>` streams like any text, and `tool_malformed` is sent only when
+  a real call start was not finished.
+- **The chat marks what is not history** (X17). A stopped answer, a failed
+  turn and one with no answer yet are never sent to the model again, so
+  the chat says so under each. `fail_turn` stores what the student had seen
+  of the answer, so a reload shows it again, with the same note.
+- **The text tool protocol** (X35): the name may be in single quotes, and
+  a `</tool_result` inside a result (a document quoting the format) is sent
+  as `<\/tool_result`, so a result cannot end early.
 
 ---
 

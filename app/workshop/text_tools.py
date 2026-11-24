@@ -19,7 +19,13 @@ import re
 
 from .ports import ToolCall, ToolSpec
 
-_TAG = re.compile(r'<tool\s+name\s*=\s*"([A-Za-z0-9_]+)"\s*>(.*?)</tool>', re.DOTALL)
+# Either quote around the name: name='calculator' is the format followed (X35).
+_TAG = re.compile(r"""<tool\s+name\s*=\s*(["'])([A-Za-z0-9_]+)\1\s*>(.*?)</tool>""", re.DOTALL)
+# How a call can begin, in either format. "<tool" alone may be ordinary text
+# ("<toolbar>"), so the chat only holds text back while it can still become
+# one of these (X16).
+CALL_START = re.compile(r"<tool(?:\s+name\s*=|_call>)")
+_START_SO_FAR = re.compile(r"\s+(?:n|na|nam|name\s*)?")
 _QWEN = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.DOTALL)
 _QWEN_UNCLOSED = re.compile(r"<tool_call>\s*(\{.*\})\s*$", re.DOTALL)
 
@@ -60,7 +66,7 @@ class TextToolProtocol:
         JSON is complete counts too."""
         calls = []
         if m := _TAG.search(text):
-            calls.append(ToolCall(m.group(1), m.group(2).strip(), m.group(0), m.start(), m.end()))
+            calls.append(ToolCall(m.group(2), m.group(3).strip(), m.group(0), m.start(), m.end()))
         for m in _QWEN.finditer(text):
             call = _qwen_call(m)
             if call:
@@ -73,8 +79,13 @@ class TextToolProtocol:
         return min(calls, key=lambda c: c.start) if calls else None
 
     def format_result(self, call: ToolCall, result: str, ok: bool) -> str:
+        """The result as the model reads it. A closing tag inside the result
+        (a document that quotes this very format) is written `<\/tool_result`,
+        so the result cannot end early and what follows pass as the
+        workshop's own text (X35)."""
         error = "" if ok else ' error="true"'
-        return f'<tool_result name="{call.name}"{error}>{result}</tool_result>'
+        body = re.sub(r"</(tool_result)", r"<\\/\1", result, flags=re.IGNORECASE)
+        return f'<tool_result name="{call.name}"{error}>{body}</tool_result>'
 
 
 def _qwen_call(m: re.Match) -> ToolCall | None:
@@ -95,3 +106,12 @@ def _qwen_call(m: re.Match) -> ToolCall | None:
         # The workshop's tools take one argument; accept any single key.
         args = next(iter(args.values())) if len(args) == 1 else json.dumps(args, ensure_ascii=False)
     return ToolCall(name, str(args).strip(), m.group(0), m.start(), m.end())
+
+
+def may_become_call(text: str) -> bool:
+    """Whether `text`, which starts with "<tool", is or may still become the
+    start of a call once more of the reply arrives (X16)."""
+    if CALL_START.match(text):
+        return True
+    rest = text[len("<tool"):]
+    return rest == "" or "_call>".startswith(rest) or _START_SO_FAR.fullmatch(rest) is not None
