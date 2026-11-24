@@ -221,7 +221,16 @@ def overflow_hint(e: ContextOverflow) -> str:
 
 
 def counter() -> TokenCounter:
-    return TokenCounter()
+    """The token estimate for the engine model, as calibrated on /admin (X19);
+    without a calibration, the qwen3.5:9b one (tokens.py)."""
+    factor = settings_store.get("engine_token_factor")
+    digits = settings_store.get("engine_token_split_digits")
+    kwargs = {}
+    if factor:
+        kwargs["factor"] = float(factor)
+    if digits in ("0", "1"):
+        kwargs["split_digits"] = digits == "1"
+    return TokenCounter(**kwargs)
 
 
 # Excerpts placed in the prompt per search (step 3 and kb_search).

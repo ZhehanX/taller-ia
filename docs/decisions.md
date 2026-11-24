@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T26` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T27` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -567,6 +567,25 @@ with the tool's own principle that every call shows what it sent.
   level. Setup shows the one in the teacher's language, and "Reset to the
   default rubric" can load any of them. Criterion and level names reach the
   student's feedback card in the language the teacher saved.
+
+### T27 — Limits at the edges: the admin login, uploads, the token calibration
+
+2026-11-24, from the code review of 2026-11-14 (X19, X30–X32).
+
+- **The token calibration is a setting** (X19): `/admin` takes the factor
+  (engine tokens per o200k token) and whether the model's tokenizer gives
+  every digit its own token. Blank, it is the qwen3.5:9b calibration of
+  T14. A pilot on another model (Q7) measures it with
+  `scripts/calibrate_tokens.py` and sets it there, with no code change.
+- **The admin login** (X30, X31) compares credentials as UTF-8 bytes (a
+  non-ASCII username was a 500), refuses every attempt from an address
+  after 5 failures in 15 minutes (in memory, per process), and sets its
+  cookie `Secure` once `PUBLIC_BASE_URL` is https.
+- **Uploads** (X32) are refused by their `Content-Length` before they are
+  read (413 over 10 MB plus the multipart framing; 411 without a length,
+  which browsers never omit for a form), and extracted text over 300,000
+  characters is refused (`too_long`): about 100,000 tokens, four times what
+  the development model reads, and some 375 excerpts to embed.
 
 ---
 

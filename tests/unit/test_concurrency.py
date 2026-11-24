@@ -294,7 +294,8 @@ def test_document_conversion_does_not_stop_everyone_else(monkeypatch):
                  "method": "POST", "scheme": "http", "path": "/workshop/api/document",
                  "raw_path": b"/workshop/api/document", "query_string": b"", "root_path": "",
                  "headers": [(b"x-session-token", headers["X-Session-Token"].encode()),
-                             (b"content-type", f"multipart/form-data; boundary={boundary}".encode())],
+                             (b"content-type", f"multipart/form-data; boundary={boundary}".encode()),
+                             (b"content-length", str(len(payload)).encode())],
                  "client": ("127.0.0.1", 1), "server": ("testserver", 80)}
         started = time.monotonic()
         task = asyncio.create_task(app(scope, receive, send))

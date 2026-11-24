@@ -21,7 +21,7 @@ from starlette.datastructures import MutableHeaders
 
 from . import auth, db, settings_store
 from .routers import lti_launch, instructor, admin, workshop
-from .workshop import retention
+from .workshop import documents, retention
 
 # The workshop wizard: the Svelte SPA built into frontend/build (npm run build).
 WORKSHOP_SPA = os.getenv("WORKSHOP_SPA_DIR", "frontend/build")
@@ -74,6 +74,38 @@ class NoReferrer:
 
 
 app.add_middleware(NoReferrer)
+
+
+class UploadLimit:
+    """Refuse a document upload by its Content-Length, before it is read
+    (X32). FastAPI reads the whole request before the route runs, so the
+    route's own size check came after the bytes had arrived; without a length
+    the request is refused (411), which no browser sends for a form."""
+
+    PATH = "/workshop/api/document"
+    # The file plus the multipart framing around it.
+    LIMIT = documents.MAX_BYTES + 64 * 1024
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == self.PATH:
+            length = dict(scope["headers"]).get(b"content-length")
+            status = None
+            if length is None:
+                status, code, message = 411, "length_required", "Send the file with its length."
+            elif not length.isdigit() or int(length) > self.LIMIT:
+                status, code, message = 413, "too_large", (
+                    f"The file is larger than {documents.MAX_BYTES // (1024 * 1024)} MB.")
+            if status:
+                response = JSONResponse({"detail": message, "code": code,
+                                         "mb": documents.MAX_BYTES // (1024 * 1024)}, status_code=status)
+                return await response(scope, receive, send)
+        await self.inner(scope, receive, send)
+
+
+app.add_middleware(UploadLimit)
 
 
 @app.on_event("startup")

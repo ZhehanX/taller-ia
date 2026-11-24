@@ -8,6 +8,11 @@ import io
 import os
 
 MAX_BYTES = 10 * 1024 * 1024  # the old branch's limit
+# Extracted text beyond this is refused (X32): 300,000 characters is about
+# 100,000 tokens, four times what the development model reads, and about 375
+# excerpts for the kb-server to embed. A 10 MB text file would be 10 million
+# characters and some 12,000 excerpts.
+MAX_TEXT_CHARS = 300_000
 
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown"}
 CONVERTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".html", ".htm"}
@@ -40,6 +45,9 @@ def extract_text(filename: str, data: bytes) -> str:
     if not text:
         raise DocumentError("empty", "No text could be extracted from this file "
                             "(a scanned PDF has images, not text).")
+    if len(text) > MAX_TEXT_CHARS:
+        raise DocumentError("too_long", f"The document's text is longer than {MAX_TEXT_CHARS:,} "
+                            "characters. Use a shorter part of it.", chars=MAX_TEXT_CHARS)
     return text
 
 
