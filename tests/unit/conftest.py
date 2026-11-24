@@ -54,6 +54,11 @@ def launch(name="Alumna", lti_user="u1", guid="lms.test", link="link-1", instruc
            consent=True):
     uid = db.upsert_user(lti_user, guid, lti_user, name, f"{lti_user}@{guid}")
     db.save_activity(link, guid, "course-1", "Curs", "Taller", "unused", "", False, 3, uid)
+    # What the launch records for each role (app/routers/lti_launch.py).
+    if instructor:
+        db.add_instructor(uid, link, guid)
+    else:
+        db.upsert_enrollment(uid, link, guid, "", "")
     if consent:
         from app.workshop import service, store
         store.save_consent(uid, link, guid, service.CONSENT_VERSION)

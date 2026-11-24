@@ -80,6 +80,8 @@ CREATE TABLE IF NOT EXISTS enrollments (
     PRIMARY KEY (user_id, resource_link_id, consumer_guid)
 );
 
+-- The template's chat. Nothing writes it since its /chat/send was removed
+-- (X2); the retention purge still deletes rows written before that.
 CREATE TABLE IF NOT EXISTS messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER NOT NULL REFERENCES users(id),
@@ -264,6 +266,22 @@ DELETE FROM kb_collections WHERE scope = 'course';
 ALTER TABLE turns ADD COLUMN tool_rounds TEXT;
 ALTER TABLE turns ADD COLUMN last_reply TEXT;
 """,
+    6: """
+-- Who launched an activity as an instructor. "Teacher first" used to read
+-- this from the sessions table, so a cleanup of expired sessions would have
+-- switched it off without a word (X11, X13). Filled at every instructor
+-- launch; here, from the sessions so far.
+CREATE TABLE IF NOT EXISTS instructors (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    resource_link_id TEXT NOT NULL,
+    consumer_guid TEXT NOT NULL DEFAULT '',
+    first_launch_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, resource_link_id, consumer_guid)
+);
+INSERT OR IGNORE INTO instructors (user_id, resource_link_id, consumer_guid, first_launch_at)
+    SELECT user_id, resource_link_id, consumer_guid, MIN(created_at) FROM sessions
+    WHERE is_instructor = 1 GROUP BY user_id, resource_link_id, consumer_guid;
+""",
 }
 
 
@@ -422,27 +440,14 @@ def upsert_enrollment(user_id: int, resource_link_id: str, consumer_guid: str,
         )
 
 
-# --- messages -----------------------------------------------------------------
-
-def add_message(user_id: int, resource_link_id: str, consumer_guid: str,
-                role: str, content: str) -> None:
+def add_instructor(user_id: int, resource_link_id: str, consumer_guid: str) -> None:
+    """Record an instructor launch (migration 6)."""
     with get_conn() as conn:
         conn.execute(
-            """INSERT INTO messages (user_id, resource_link_id, consumer_guid, role, content, created_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (user_id, resource_link_id, consumer_guid, role, content, now_iso()),
+            """INSERT OR IGNORE INTO instructors (user_id, resource_link_id, consumer_guid, first_launch_at)
+               VALUES (?, ?, ?, ?)""",
+            (user_id, resource_link_id, consumer_guid, now_iso()),
         )
-
-
-def get_messages(user_id: int, resource_link_id: str, consumer_guid: str, limit: int = 200):
-    with get_conn() as conn:
-        rows = conn.execute(
-            """SELECT role, content, created_at FROM messages
-               WHERE user_id = ? AND resource_link_id = ? AND consumer_guid = ?
-               ORDER BY id DESC LIMIT ?""",
-            (user_id, resource_link_id, consumer_guid, limit),
-        ).fetchall()
-        return list(reversed(rows))
 
 
 # --- grades + participant roster ------------------------------------------------

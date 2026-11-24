@@ -64,7 +64,9 @@ python scripts/tool_compliance.py        # tool-call format compliance of the en
 python scripts/compare_embeddings.py DIR # which embedding model finds the right excerpts
 ```
 
-The rest of this README is the template's own documentation.
+The rest of this README is the template's own documentation. Its student
+chat (`/chat`, `/chat/send`) is not part of this tool: students use the
+workshop at `/workshop/`.
 
 ---
 

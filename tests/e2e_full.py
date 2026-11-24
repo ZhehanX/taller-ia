@@ -3,11 +3,11 @@ real browser.
 
 Exercises the whole loop the way a real deployment runs:
   1. register this tool in the LAMB LTI Test Tool (the mock LMS)
-  2. probe LAMB for an assistant that actually answers
-  3. instructor launches -> setup -> pick the assistant -> dashboard
-  4. student launches -> chat -> send a message -> assistant streams a reply
-  5. instructor re-launches -> grades the student -> pushes the grade
-  6. confirm the mock LMS received the grade (replaceResult round-trip)
+  2. instructor launches -> setup -> dashboard
+  3. student launches -> lands in the workshop wizard (tests/e2e_workshop.py
+     drives the wizard and its chat; the template's own chat page is gone, X2)
+  4. instructor re-launches -> grades the student -> pushes the grade
+  5. confirm the mock LMS received the grade (replaceResult round-trip)
 
 Prereqs (all on the host):
   - LAMB up on :9099
@@ -18,9 +18,8 @@ Prereqs (all on the host):
 Run:  .venv/bin/python tests/e2e_full.py
 
 The constants below can be overridden from the environment (E2E_LMS_DB,
-E2E_LAMB_KEY, LTI_CONSUMER_KEY, LTI_SECRET, E2E_SHOTS, E2E_ASSISTANT), so
-the test also runs on a dev box that is not laid out like the one above.
-E2E_ASSISTANT pins the assistant instead of probing /v1/models.
+LTI_CONSUMER_KEY, LTI_SECRET, E2E_SHOTS), so the test also runs on a dev
+box that is not laid out like the one above.
 """
 
 import os
@@ -34,8 +33,6 @@ from playwright.sync_api import sync_playwright
 LMS = "http://localhost:8001"
 TOOL = "http://localhost:8090"
 LMS_DB = os.getenv("E2E_LMS_DB", "/opt/lamb-lti-test-tool/lti_platform.db")
-LAMB_BASE = "http://localhost:9099"
-LAMB_KEY = os.getenv("E2E_LAMB_KEY", "0p3n-w3bu!")
 
 CONSUMER_KEY = os.getenv("LTI_CONSUMER_KEY", "lamb-tool-key")
 CONSUMER_SECRET = os.getenv("LTI_SECRET", "lamb-tool-secret-2026")
@@ -97,32 +94,6 @@ def ensure_registered():
 
 # --- phase 2: find a LAMB assistant that actually answers --------------------
 
-def working_assistant():
-    pinned = os.getenv("E2E_ASSISTANT")
-    if pinned:
-        return pinned, "(pinned by E2E_ASSISTANT)"
-    data = httpx.get(f"{LAMB_BASE}/v1/models",
-                     headers={"Authorization": f"Bearer {LAMB_KEY}"}, timeout=30).json()["data"]
-    # Prefer text assistants — image-generation assistants answer a text
-    # prompt with an image error, which is a poor chat demo.
-    text_first = sorted(data, key=lambda m: bool(m.get("capabilities", {}).get("image_generation")))
-    for m in text_first:
-        try:
-            r = httpx.post(f"{LAMB_BASE}/v1/chat/completions",
-                           headers={"Authorization": f"Bearer {LAMB_KEY}"},
-                           json={"model": m["id"],
-                                 "messages": [{"role": "user", "content": "Reply with a short greeting."}],
-                                 "stream": False}, timeout=90)
-            if r.status_code == 200:
-                content = (r.json()["choices"][0]["message"].get("content", "") or "").strip()
-                # skip empty and error-shaped replies (image assistants, etc.)
-                if content and "error" not in content.lower() and not content.startswith("❌"):
-                    return m["id"], content[:70]
-        except Exception:
-            continue
-    return (data[0]["id"] if data else None), None
-
-
 def launch_url(ct_id, uid):
     return f"{LMS}/launch/{ct_id}?user_id={uid}"
 
@@ -130,11 +101,6 @@ def launch_url(ct_id, uid):
 def main():
     ct_id = ensure_registered()
     check("registered tool in mock LMS", bool(ct_id), f"course_tool_id={ct_id}")
-
-    assistant_id, sample = working_assistant()
-    check("found a responding LAMB assistant", bool(sample), f"{assistant_id}: {sample!r}")
-    if not assistant_id:
-        print("No assistant available — aborting."); sys.exit(1)
 
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -157,32 +123,14 @@ def main():
         check("setup saved -> dashboard", "/dashboard" in page.url)
         page.screenshot(path=f"{SHOTS}-1-instructor-dashboard.png")
 
-        # 2. student launch -> chat -> send a message -> streamed reply
+        # 2. student launch -> the workshop wizard. The launch enrolls the
+        # student, which is all the roster and the grade passback need.
         sp = ctx.new_page()
         sp.goto(launch_url(ct_id, STUDENT_UID))
         sp.wait_for_url("**localhost:8090/**", timeout=20000)
-        # taller-ia: students land in the workshop wizard (tests/e2e_workshop.py
-        # covers it). The template's chat page still exists and feeds the
-        # template roster and grades, so the grade round-trip goes through it.
         check("student -> workshop", "/workshop/?session=" in sp.url, sp.url)
-        sp.goto(sp.url.replace("/workshop/?", "/chat?"))
-
-        sp.wait_for_selector("#msg")
-        sp.fill("#msg", "Hello! In one short sentence, what can you help me with?")
-        sp.click("#chat-form button[type=submit]")
-
-        # LAMB assistants call real LLMs — first-token + full-stream latency
-        # can run to a minute or more, so poll generously.
-        reply = ""
-        for _ in range(180):
-            bubbles = sp.query_selector_all(".msg.assistant")
-            if bubbles:
-                reply = bubbles[-1].inner_text().strip()
-                if reply and not reply.startswith("[error"):
-                    break
-            sp.wait_for_timeout(1000)
-        check("assistant streamed a reply", bool(reply) and not reply.startswith("[error"), reply[:70])
-        sp.screenshot(path=f"{SHOTS}-2-student-chat.png")
+        sp.wait_for_selector('[data-testid="consent"]', timeout=20000)
+        sp.screenshot(path=f"{SHOTS}-2-student-workshop.png")
 
         # 3. instructor re-launch -> dashboard -> grade the student -> send
         page.goto(launch_url(ct_id, TEACHER_UID))
@@ -236,7 +184,7 @@ def main():
 
     failed = [n for n, ok in results if not ok]
     print(f"\n{len(results) - len(failed)}/{len(results)} checks passed")
-    print(f"screenshots: {SHOTS}-1-instructor-dashboard.png, {SHOTS}-2-student-chat.png, {SHOTS}-3-graded.png")
+    print(f"screenshots: {SHOTS}-1-instructor-dashboard.png, {SHOTS}-2-student-workshop.png, {SHOTS}-3-graded.png")
     sys.exit(1 if failed else 0)
 
 

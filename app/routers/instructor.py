@@ -18,12 +18,16 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 
-from .. import db, sessions, settings_store
+from .. import auth, db, sessions, settings_store
 from ..lti import outcomes
 from ..workshop import evaluation, retention, store
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
+
+# Pages (GET) take the template's session lookup; everything that changes
+# something takes the X-Session-Token header only, which the pages' scripts
+# send and a form on another site cannot (auth.py, X3).
 
 
 def propose_completion_score(user_turns: int, min_turns: int) -> float | None:
@@ -54,7 +58,7 @@ def setup_page(request: Request):
 
 @router.post("/setup")
 async def setup_save(request: Request):
-    session = sessions.require_instructor(request)
+    session = auth.header_instructor(request)
     form = await request.form()
     try:
         rubric = evaluation.validate_rubric(json.loads(form.get("rubric") or "{}"))
@@ -126,13 +130,13 @@ def student_work(request: Request, user_id: int):
 def purge(request: Request):
     """Delete everything the workshop stored for this activity's students,
     their documents' knowledge bases included. Grades and enrollments stay."""
-    session = sessions.require_instructor(request)
+    session = auth.header_instructor(request)
     return JSONResponse(retention.purge_activity(session["resource_link_id"], session["consumer_guid"]))
 
 
 @router.post("/grades/set")
 async def grades_set(request: Request):
-    session = sessions.require_instructor(request)
+    session = auth.header_instructor(request)
     body = await request.json()
     db.set_grade(
         user_id=int(body["user_id"]),
@@ -148,7 +152,7 @@ async def grades_set(request: Request):
 @router.post("/grades/send")
 def grades_send(request: Request):
     """Push every approved-but-unsent grade to the LMS via replaceResult."""
-    session = sessions.require_instructor(request)
+    session = auth.header_instructor(request)
     rows = db.gradable_rows(session["resource_link_id"], session["consumer_guid"])
     sent, failed = 0, []
     for r in rows:

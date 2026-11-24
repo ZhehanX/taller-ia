@@ -158,6 +158,17 @@
 	}
 
 	/**
+	 * Server errors the page words itself, by their code: the server's own
+	 * message is English and is only the fallback.
+	 * @type {Record<string, string>}
+	 */
+	const ERROR_KEYS = {
+		// The launch only redirected; the API refuses too (X11).
+		not_configured: 'workshop.waitNotConfigured',
+		teacher_first: 'workshop.waitTeacherFirst'
+	};
+
+	/**
 	 * Show an error; a 401 means the session is over (8 hours, no renewal).
 	 * @param {any} e
 	 * @param {string} [fallback]
@@ -166,6 +177,8 @@
 		if (e?.code === SESSION_EXPIRED) {
 			error = $_('workshop.sessionExpired', { default: 'Your workshop session has ended.' });
 			reentryRequired = true;
+		} else if (ERROR_KEYS[e?.code]) {
+			error = $_(ERROR_KEYS[e.code], { default: e.message || fallback });
 		} else {
 			error = e?.message || fallback;
 		}

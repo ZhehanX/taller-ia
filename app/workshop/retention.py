@@ -32,7 +32,9 @@ logger = logging.getLogger("workshop.retention")
 RETENTION_DAYS_ENV = "WORKSHOP_RETENTION_DAYS"
 # Deletion order matters: foreign keys are enforced (db.get_conn), and turns
 # and feedback both reference traces(id), so they go first.
-_STUDENT_TABLES = ("turns", "feedback", "traces", "reflections", "consent", "student_assistant")
+# `messages` holds what the template's removed /chat/send wrote (X2).
+_STUDENT_TABLES = ("turns", "feedback", "traces", "reflections", "consent", "student_assistant",
+                   "messages")
 
 
 def retention_days() -> int | None:

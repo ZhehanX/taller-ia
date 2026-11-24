@@ -15,8 +15,8 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import db, settings_store
-from .routers import lti_launch, chat, instructor, admin, workshop
+from . import auth, db, settings_store
+from .routers import lti_launch, instructor, admin, workshop
 from .workshop import retention
 
 # The workshop wizard: the Svelte SPA built into frontend/build (npm run build).
@@ -56,6 +56,13 @@ async def _stop_retention() -> None:
         task.cancel()
 
 
+@app.exception_handler(auth.ApiError)
+async def _api_error(request, e: auth.ApiError) -> JSONResponse:
+    # The shape every workshop API error has: an English message the SPA can
+    # fall back to, and a code it translates.
+    return JSONResponse({"detail": e.message, "code": e.code, **e.extra}, status_code=e.status)
+
+
 @app.get("/healthz")
 def healthz() -> JSONResponse:
     return JSONResponse({"status": "ok"})
@@ -63,7 +70,9 @@ def healthz() -> JSONResponse:
 
 app.include_router(admin.router)
 app.include_router(lti_launch.router)
-app.include_router(chat.router)
+# The template's /chat and /chat/send are gone (X2): students use the workshop,
+# and /chat/send skipped consent, the rate limit, the context budget, the
+# "[Ollama Error]" check and the retention sweep.
 app.include_router(instructor.router)
 app.include_router(workshop.router)  # before the SPA mount, which also starts with /workshop
 

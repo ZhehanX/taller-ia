@@ -174,6 +174,8 @@
 		"toolTimeline": "Llamadas a herramientas",
 		"turnFailed": "Este mensaje no ha obtenido respuesta.",
 		"verifyKb": "Probar recuperación",
+		"waitNotConfigured": "Tu profesor aún no ha preparado esta actividad. Vuelve más tarde.",
+		"waitTeacherFirst": "Tu profesor quiere probar esta actividad primero. Vuelve más tarde.",
 		"workshopUnavailable": "Taller no disponible"
 	}
 }

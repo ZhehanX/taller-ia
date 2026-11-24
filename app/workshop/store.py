@@ -341,14 +341,16 @@ def latest_feedback(user_id: int, resource_link_id: str, consumer_guid: str) -> 
 
 def teacher_has_tried(resource_link_id: str, consumer_guid: str) -> bool:
     """Whether someone who launched this activity as an instructor has
-    submitted their own run of the workshop ("teacher first")."""
+    submitted their own run of the workshop ("teacher first"). Instructors
+    are read from their own table (migration 6), not from the sessions, which
+    expire."""
     with get_conn() as conn:
         return conn.execute(
             """SELECT EXISTS (
                  SELECT 1 FROM reflections r
-                 JOIN sessions s ON s.user_id = r.user_id
-                   AND s.resource_link_id = r.resource_link_id
-                   AND s.consumer_guid = r.consumer_guid AND s.is_instructor = 1
+                 JOIN instructors i ON i.user_id = r.user_id
+                   AND i.resource_link_id = r.resource_link_id
+                   AND i.consumer_guid = r.consumer_guid
                  WHERE r.resource_link_id = ? AND r.consumer_guid = ?
                    AND r.submitted_at IS NOT NULL)""",
             (resource_link_id, consumer_guid),

@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T18` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T20` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -361,6 +361,33 @@ Ollama; filler would be stored as the student's work, and what got cut
 would be the filler, not their own material. With a cap the requests get
 smaller, and a few pages are enough to see the document cut, and then, with
 the knowledge base on, retrieval finding the part that was cut (T15).
+
+### T20 — Who a request acts for, and the template entry points removed
+
+2026-11-24, from the code review of 2026-11-14 (X2, X3, X11, X36).
+
+- **The template's student chat is removed** (`/chat`, `/chat/send`,
+  `chat.html`, `chat.js`; X2). Students never land there, but any session
+  could call `/chat/send`, which skipped consent, the rate limit, the context
+  budget, the `[Ollama Error]` check and retention. `tests/e2e_full.py` now
+  covers the grade round trip without it. `/waiting` moved to
+  `lti_launch.py`. The `messages` table stays in the schema; the purge
+  deletes what was written to it.
+- **The header, not the cookie** (X3). The template reads the
+  `tool_session` cookie first, and that cookie is `SameSite=None`, so a form
+  on any site could post to `/dashboard/purge` or `/grades/set` as the
+  teacher. `app/auth.py` gives the workshop API and every route that
+  changes something the session from `X-Session-Token` alone, through
+  `sessions.resolve_session` (T7: the template's file is not changed).
+  Page loads (`GET /setup`, `/dashboard`) keep the template's lookup.
+- **The API checks what the launch only redirected for** (X11): for a
+  student, an activity that is not set up answers 409 `not_configured`, and
+  "teacher first" 403 `teacher_first`. Instructors are recorded at launch in
+  their own table (migration 6), so "teacher first" no longer depends on
+  the sessions table, which a cleanup of expired sessions would empty.
+- **A launch without `user_id` is rejected** (X36) with a 400 that says
+  why. LTI 1.1 only recommends `user_id`, but every such launch would share
+  one user row and one student's work. Moodle always sends it.
 
 ---
 

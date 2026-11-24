@@ -66,7 +66,7 @@ def main():
         # --- instructor launch -> setup ---
         page.goto(f"{LMS}/launch/{ct_id}?user_id={TEACHER_UID}")
         page.wait_for_url("**localhost:8090/setup**", timeout=20000)
-        page.wait_for_selector("select[name=assistant_model]")
+        page.wait_for_selector("input[name=title]")
         # taller-ia: no assistant to pick; the engine is set on /admin (T13).
         page.fill("input[name=title]", "AI Study Coach")
         if page.query_selector("input[name=grading_enabled]"):
@@ -75,22 +75,13 @@ def main():
         page.click("button[type=submit]")
         page.wait_for_url("**/dashboard**", timeout=20000)
 
-        # --- student launch -> chat, wait for a full reply ---
+        # --- student launch -> the workshop wizard (the template's chat page
+        # is gone, X2) ---
         sp = ctx.new_page()
         sp.goto(f"{LMS}/launch/{ct_id}?user_id={STUDENT_UID}")
-        sp.wait_for_url("**localhost:8090/chat**", timeout=20000)
-        sp.fill("#msg", "Hi! Can you help me revise for my Python exam?")
-        sp.click("#chat-form button[type=submit]")
-        reply = ""
-        for _ in range(180):
-            bubbles = sp.query_selector_all(".msg.assistant")
-            if bubbles:
-                reply = bubbles[-1].inner_text().strip()
-                if len(reply) > 60 and not reply.startswith("[error"):
-                    break
-            sp.wait_for_timeout(1000)
-        sp.wait_for_timeout(1500)  # let a bit more of the stream render
-        shot(sp, "06-tool-chat.png")
+        sp.wait_for_url("**localhost:8090/workshop/**", timeout=20000)
+        sp.wait_for_selector('[data-testid="consent"]', timeout=20000)
+        shot(sp, "06-tool-workshop.png")
 
         # --- instructor: dashboard, grade, send ---
         page.goto(f"{LMS}/launch/{ct_id}?user_id={TEACHER_UID}")

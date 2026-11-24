@@ -35,8 +35,8 @@ LMS ──LTI 1.1──▶ tool: FastAPI + Svelte SPA at /workshop
   development stack, environment variables, tests. Everything below its
   horizontal rule, plus `docs/anatomy.md`, `docs/dev-harness.md` and
   `docs/EXTENDING.md`, is the **template's** documentation. It describes the
-  template's `/chat` page. Students of this tool are sent to `/workshop/`
-  instead (`app/routers/lti_launch.py`).
+  template's `/chat` page, which this tool removed (X2): students are sent to
+  `/workshop/` (`app/routers/lti_launch.py`).
 
 ## Map
 
@@ -54,8 +54,8 @@ app/
     workshop.py        JSON + SSE API for the SPA, /workshop/api/*
     instructor.py      setup (rubric, teacher first, consent note), dashboard, grades
     admin.py           /admin console
-    chat.py            the template's /chat: students are not sent here; kept for
-                       the template's grade-passback e2e test
+  auth.py              header-only sessions for the API and every write (X3);
+                       students kept out of activities not ready for them (X11)
   workshop/
     assembler.py       every message + the trace; the context budget (T3, T14, T16)
     service.py         chat turn and tool loop, preview, probe, feedback
@@ -138,7 +138,10 @@ What to run:
    materially. (C8)
 8. **The SPA authenticates with `X-Session-Token` only**, with
    `credentials: 'omit'`. The template reads the cookie first, and a later
-   launch in the same browser overwrites it.
+   launch in the same browser overwrites it. On the server, the workshop API
+   and every route that changes something read the header only
+   (`app/auth.py`): the `SameSite=None` cookie alone would let another site
+   act for the user (X3).
 9. **Formative feedback never reaches the gradebook.** The teacher sets grades.
 10. **The template's security core stays untouched**: `app/lti/*` and
     `app/sessions.py`. The LAMB key and the LTI secret never reach the

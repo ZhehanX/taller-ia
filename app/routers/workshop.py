@@ -3,13 +3,15 @@
 The SPA sends the session token in the X-Session-Token header and never
 sends cookies (fetch credentials 'omit'): the template reads the
 `tool_session` cookie first, and a later launch in the same browser (a
-student after the teacher) overwrites it (plan §0.1)."""
+student after the teacher) overwrites it (plan §0.1). The routes read the
+header only (auth.workshop_session): the cookie alone would let another
+site act for the student (X3)."""
 
 from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from .. import db, sessions, settings_store
+from .. import auth, db, settings_store
 from ..workshop import documents, kb_client, retention, service, store
 from ..workshop.assembler import ContextOverflow
 
@@ -23,7 +25,7 @@ def _error(status: int, code: str, message: str, **extra) -> JSONResponse:
 def _consented(request: Request):
     """The session, if its user accepted the current consent notice; every
     route that stores the student's work or sends it to the model uses it."""
-    session = sessions.resolve_session(request)
+    session = auth.workshop_session(request)
     if not service.has_consented(session):
         raise HTTPException(status_code=403, detail="Read and accept the notice first.")
     return session
@@ -31,7 +33,7 @@ def _consented(request: Request):
 
 @router.get("/state")
 def state(request: Request):
-    session = sessions.resolve_session(request)
+    session = auth.workshop_session(request)
     uid, rlid, guid = service.scope(session)
     activity = db.get_activity(rlid, guid)
     b = service.budget()
@@ -58,7 +60,7 @@ def state(request: Request):
 
 @router.put("/consent")
 async def consent(request: Request):
-    session = sessions.resolve_session(request)
+    session = auth.workshop_session(request)
     body = await request.json()
     if body.get("version") != service.CONSENT_VERSION:
         return _error(409, "consent_outdated", "The notice changed; reload the page and read it again.")
@@ -113,7 +115,7 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
 
 @router.delete("/document")
 def remove_document(request: Request):
-    session = sessions.resolve_session(request)
+    session = auth.workshop_session(request)
     scope = service.scope(session)
     store.save_assistant(*scope, document_name=None, document_text=None,
                          document_bytes=None, retrieval_enabled=0)
@@ -125,7 +127,7 @@ def remove_document(request: Request):
 def kb(request: Request):
     """Step 3: where the search of the student's document stands (the wizard
     polls this while the kb-server is still splitting and embedding it)."""
-    session = sessions.resolve_session(request)
+    session = auth.workshop_session(request)
     return service.kb_status(*service.scope(session))
 
 
@@ -140,7 +142,7 @@ def _input_cap(body: dict) -> int | None:
 
 @router.post("/preview")
 async def preview(request: Request):
-    session = sessions.resolve_session(request)
+    session = auth.workshop_session(request)
     body = await request.json() if await request.body() else {}
     try:
         return service.preview(session, str(body.get("message") or ""),
@@ -193,7 +195,7 @@ async def chat(request: Request):
 @router.post("/conversation/new")
 def new_conversation(request: Request):
     """The turns so far stay stored but are no longer sent as history."""
-    session = sessions.resolve_session(request)
+    session = auth.workshop_session(request)
     return {"conversation": store.new_conversation(*service.scope(session))}
 
 
@@ -225,7 +227,7 @@ def feedback(request: Request):
 
 @router.get("/traces/{trace_id}")
 def trace(request: Request, trace_id: int):
-    session = sessions.resolve_session(request)
+    session = auth.workshop_session(request)
     data = store.get_trace_for(trace_id, *service.scope(session))
     if data is None:
         return _error(404, "not_found", "No such trace.")

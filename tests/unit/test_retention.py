@@ -25,6 +25,9 @@ def work(user, link="link-1", guid="lms.test", student=True):
     store.add_feedback(*scope, {}, {"status": "failed"}, None,
                        store.LocalTrace().save(*scope, "feedback", {"error": {}}))
     store.save_consent(*scope, "v1")
+    with db.get_conn() as conn:  # what the template's removed /chat/send wrote (X2)
+        conn.execute("INSERT INTO messages (user_id, resource_link_id, consumer_guid, role, content, "
+                     "created_at) VALUES (?, ?, ?, 'user', 'hola', ?)", (*scope, db.now_iso()))
     return scope
 
 
@@ -124,8 +127,7 @@ def test_the_purge_keeps_the_teachers_own_trial(fake_kb):
     and "teacher first" stays satisfied after the class is purged."""
     student = work(db.upsert_user("u1", "lms.test", "u1", "A", ""))
     teacher_id = db.upsert_user("t1", "lms.test", "t1", "Teacher", "")
-    from app import sessions
-    sessions.create_session(teacher_id, "link-1", "lms.test", True)
+    db.add_instructor(teacher_id, "link-1", "lms.test")  # what an instructor launch records
     teacher = work(teacher_id, student=False)
     assert store.teacher_has_tried("link-1", "lms.test")
     assert retention.purge_activity("link-1", "lms.test") == {"students": 1}
