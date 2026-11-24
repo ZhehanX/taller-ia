@@ -279,10 +279,6 @@
 				/>
 				<span class="text-sm">📚 {$_('workshop.kbQuery', { default: 'Knowledge Base Query' })}</span>
 			</label>
-			<label class="flex items-center gap-2 border rounded p-3 opacity-50">
-				<input type="checkbox" disabled checked={false} />
-				<span class="text-sm">🖥️ {$_('workshop.sandbox', { default: 'Sandbox Execution (unavailable)' })}</span>
-			</label>
 			<p class="text-xs text-gray-500">
 				{$_('workshop.toolsAsTextHint', { default: 'A tool is described to the model in words. When the model wants to use it, it writes a call as text; the workshop runs it and sends back the result.' })}
 			</p>

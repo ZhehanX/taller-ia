@@ -30,6 +30,8 @@
 	import LocaleSwitcher from '$lib/components/LocaleSwitcher.svelte';
 	import RagComparison from '$lib/components/RagComparison.svelte';
 	import FormativeFeedback from '$lib/components/FormativeFeedback.svelte';
+	import Markdown from '$lib/components/Markdown.svelte';
+	import { sendsMessage } from '$lib/workshop/markdown.js';
 	import ConsentNotice from '$lib/components/ConsentNotice.svelte';
 	import { answeredPairs, messagesFromTurns } from '$lib/components/logic/chatMessages.js';
 	import { sendWorkshopChat } from '$lib/services/workshopChatService.js';
@@ -85,6 +87,16 @@
 	/** @type {number | null} */ let shownTurn = $state(null);
 	/** @type {number | null} */ let loadingTurn = $state(null);
 	let chatInput = $state('');
+	/** @type {HTMLTextAreaElement | null} */ let chatInputBox = $state(null);
+
+	// The box grows with what is typed, up to its max-height (X33).
+	$effect(() => {
+		void chatInput;
+		const box = chatInputBox;
+		if (!box) return;
+		box.style.height = 'auto';
+		box.style.height = `${box.scrollHeight}px`;
+	});
 	let streaming = $state(false);
 	/** True between the request frame and the first answer chunk. */
 	let waitingForModel = $state(false);
@@ -840,13 +852,16 @@
 										</p>
 									{:else}
 										<div
-											class="max-w-[80%] rounded-lg px-3 py-2 text-sm whitespace-pre-wrap {m.role === 'user'
-												? 'bg-blue-600 text-white'
+											class="max-w-[80%] rounded-lg px-3 py-2 text-sm {m.role === 'user'
+												? 'bg-blue-600 text-white whitespace-pre-wrap'
 												: 'bg-gray-100 text-gray-800'}"
 											data-testid="chat-{m.role}"
 										>
 											{#if m.role === 'assistant' && m.content === '' && streaming && i === chatMessages.length - 1}
 												<span class="text-gray-500">…</span>
+											{:else if m.role === 'assistant'}
+												<!-- The answer as Markdown; the panel keeps the raw text (X33) -->
+												<Markdown text={m.content} />
 											{:else}
 												{m.content}
 											{/if}
@@ -897,15 +912,23 @@
 					</div>
 				{/if}
 
-				<div class="border-t p-3 flex gap-2">
-					<input
-						class="flex-1 border rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+				<div class="border-t p-3 flex items-end gap-2">
+					<!-- Several lines (Shift+Enter); Enter sends, except while an
+					     input method is choosing a character (X33) -->
+					<textarea
+						bind:this={chatInputBox}
+						rows="1"
+						class="flex-1 resize-none border rounded-md px-3 py-2 text-sm max-h-40 focus:outline-none focus:ring-2 focus:ring-blue-500"
 						placeholder={$_('workshop.chatPlaceholder', { default: 'Ask your assistant something…' })}
 						bind:value={chatInput}
-						onkeydown={(e) => { if (e.key === 'Enter' && !streaming) handleSend(); }}
+						onkeydown={(e) => {
+							if (!sendsMessage(e)) return;
+							e.preventDefault();
+							if (!streaming) handleSend();
+						}}
 						disabled={streaming || !engineReady}
 						data-testid="chat-input"
-					/>
+					></textarea>
 					{#if streaming}
 						<button class="px-4 py-2 border rounded text-sm hover:bg-gray-50" onclick={handleStop}>
 							{$_('workshop.stop', { default: 'Stop' })}

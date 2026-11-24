@@ -198,14 +198,16 @@ describe('WizardSteps — steps 3 to 6', () => {
 	test('step 4: the calculator toggles; the knowledge-base tool needs a searchable document', async () => {
 		const form = formAt(4);
 		const { container } = render(WizardSteps, { props: { form, kb: { status: 'none' } } });
-		const [calc, kb, sandbox] = /** @type {NodeListOf<HTMLInputElement>} */ (
-			container.querySelectorAll('input[type=checkbox]'));
+		const boxes = /** @type {NodeListOf<HTMLInputElement>} */ (container.querySelectorAll('input[type=checkbox]'));
+		// Two tools: the disabled "Sandbox Execution (unavailable)" is gone (X34, D7).
+		expect(boxes).toHaveLength(2);
+		const [calc, kb] = boxes;
 		await fireEvent.click(calc);
 		expect(form.selectedTools).toEqual(['calculator']);
 		await fireEvent.click(calc);
 		expect(form.selectedTools).toEqual([]);
 		expect(kb).toBeDisabled();
-		expect(sandbox).toBeDisabled();
+		expect(container.textContent).not.toMatch(/Sandbox/);
 		expect(container.textContent).toMatch(/writes a call as text/);
 	});
 

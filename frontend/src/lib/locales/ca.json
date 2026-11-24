@@ -179,7 +179,6 @@
 		"rowNoTools": "Cap",
 		"rowRetrieval": "{count, plural, one {# fragment, afegit} other {# fragments, afegits}} davant del teu missatge",
 		"rowToolRounds": "{count, plural, one {# ronda} other {# rondes}} en aquest missatge",
-		"sandbox": "Execució sandbox (no disponible)",
 		"score": "Puntuació",
 		"selectTools": "Tria les eines que el teu assistent pot fer servir",
 		"send": "Envia",

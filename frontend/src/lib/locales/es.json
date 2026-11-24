@@ -179,7 +179,6 @@
 		"rowNoTools": "Ninguna",
 		"rowRetrieval": "{count, plural, one {# fragmento, añadido} other {# fragmentos, añadidos}} delante de tu mensaje",
 		"rowToolRounds": "{count, plural, one {# ronda} other {# rondas}} en este mensaje",
-		"sandbox": "Ejecución en sandbox (no disponible)",
 		"score": "Puntuación",
 		"selectTools": "Elige las herramientas que tu asistente puede usar",
 		"send": "Enviar",

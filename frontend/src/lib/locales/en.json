@@ -179,7 +179,6 @@
 		"rowNoTools": "None",
 		"rowRetrieval": "{count, plural, one {# excerpt, added} other {# excerpts, added}} before your message",
 		"rowToolRounds": "{count, plural, one {# round} other {# rounds}} in this message",
-		"sandbox": "Sandbox Execution (unavailable)",
 		"score": "Score",
 		"selectTools": "Select tools your assistant can call",
 		"send": "Send",

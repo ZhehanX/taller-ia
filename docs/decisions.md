@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T27` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T28` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -587,6 +587,27 @@ with the tool's own principle that every call shows what it sent.
   characters is refused (`too_long`): about 100,000 tokens, four times what
   the development model reads, and some 375 excerpts to embed.
 
+### T28 — The chat renders Markdown without inserting HTML
+
+2026-11-24, from the code review of 2026-11-14 (X33, X34).
+
+- **Answers as Markdown** (X33). Chat models write `**bold**`, lists and
+  tables, which the chat showed with their asterisks and pipes. A small
+  parser (`frontend/src/lib/workshop/markdown.js`) turns an answer into
+  plain data, and `Markdown.svelte` renders it with ordinary elements:
+  paragraphs, headings, fenced code, lists, tables, bold, italics, inline
+  code, and links to http, https and mailto only. No HTML string is ever
+  inserted (`{@html}` is not used anywhere), so a reply cannot bring markup
+  or scripts, and no Markdown or sanitizer library is added. The student's
+  own messages and the observability panel stay raw text: in the panel
+  that is what was sent.
+- **The message box** is a textarea that grows: Enter sends, Shift+Enter
+  starts a new line, and Enter does nothing while an input method is
+  composing (`isComposing`, keyCode 229), so choosing a Chinese character
+  no longer sends the message.
+- **No disabled sandbox row** in step 4 (X34): the tool is not offered
+  (D7), so it is not shown either.
+
 ---
 
 ## Carried over from the old branch
@@ -604,7 +625,7 @@ than in the old branch.
 | D4 | "Teacher first" was only a label | A per-activity `teacher_first` setting: students land on `/waiting` until someone who launched the activity as an instructor has submitted their own run (`store.teacher_has_tried`). The old per-owner rules (C13) were not ported. |
 | D5 | Reflection was an empty text box | Three guided questions in step 6. The answers are stored as JSON in `reflections` and go into the feedback transcript. |
 | D6 | Formative feedback showed scores | The scores sit behind one toggle in `FormativeFeedback`. The total is computed by the tool from the rubric weights, not taken from the model, and only when every criterion is scored on the rubric's scale (T25). Feedback is never written to the gradebook. |
-| D7 | `sandbox_exec` was an empty shell | Not offered. If it ever is: Pyodide in a Web Worker, so the server runs no student code. |
+| D7 | `sandbox_exec` was an empty shell | Not offered, and since T28 not shown as a disabled option either. If it ever is: Pyodide in a Web Worker, so the server runs no student code. |
 | C6 | Wizard language chain | `?lang=` (added at launch from `launch_presentation_locale`) → `localStorage.lang` → browser language → `en`. A guess is applied without being saved. |
 | C7 | Minimal student shell | Title, activity name and the language switch; no navigation. The LMS provides the way back. |
 | C8, C20 | Versioned consent; ask again when it changes | `service.CONSENT_VERSION`. A new version asks every student again. There is no per-activity opt-out here. |
