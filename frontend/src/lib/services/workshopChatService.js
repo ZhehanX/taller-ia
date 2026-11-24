@@ -11,7 +11,6 @@
  *   - `data: {"type":"tool_event","data":{...}}`           → tool timeline
  *   - `data: {"type":"queue","data":{"ahead": n}}`          → waiting for a free
  *        model slot, n requests ahead (X5); the answer follows when one frees
- *   - `data: {"type":"tool_messages","data":{"messages":[…]}}` → tool rounds
  *   - `data: {"type":"error","data":{message, type, hint}}` → the turn failed
  *   - `data: [DONE]`                                       → stream end
  */
@@ -27,13 +26,12 @@
  * @param {(data: Object) => void} [handlers.onObservability]
  * @param {(evt: Object) => void} [handlers.onToolEvent]
  * @param {(data: {ahead: number}) => void} [handlers.onQueue]
- * @param {(messages: Array<Object>) => void} [handlers.onToolMessages]
  * @param {() => void} [handlers.onDone]
  * @param {(msg: string, info: {code?: string, hint?: string, status?: number, data?: any, api?: boolean, [k: string]: any}) => void} [handlers.onError]
  * @param {AbortSignal} [signal]
  */
 export async function sendWorkshopChat({ api, message, ragMode = 'on', inputCap = null }, handlers = {}, signal) {
-	const { onChunk, onObservability, onToolEvent, onQueue, onToolMessages, onDone, onError } = handlers;
+	const { onChunk, onObservability, onToolEvent, onQueue, onDone, onError } = handlers;
 
 	let res;
 	try {
@@ -94,8 +92,6 @@ export async function sendWorkshopChat({ api, message, ragMode = 'on', inputCap 
 						if (onToolEvent) onToolEvent(data.data);
 					} else if (data.type === 'queue') {
 						if (onQueue) onQueue(data.data);
-					} else if (data.type === 'tool_messages') {
-						if (onToolMessages) onToolMessages(data.data?.messages || []);
 					} else if (data.type === 'error') {
 						// The turn failed after the stream started (LAMB or the model
 						// service). Without this branch the UI would sit on

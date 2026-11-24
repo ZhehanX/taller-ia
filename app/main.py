@@ -1,4 +1,4 @@
-"""lamb-tool-template — a minimal LAMB-connected, LTI 1.1 educational tool.
+"""taller-ia — the AI Workshop as an LTI 1.1 tool, built on lamb-tool-template.
 
 Request lifecycle (see docs/anatomy.md):
   LMS  --POST /lti/launch-->  validate  -->  user + session  -->  redirect
@@ -11,6 +11,7 @@ import asyncio
 import logging
 import os
 import re
+from contextlib import asynccontextmanager
 
 import anyio
 
@@ -19,14 +20,55 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.datastructures import MutableHeaders
 
-from . import auth, db, settings_store
+from . import auth, db, lamb_client, settings_store
 from .routers import lti_launch, instructor, admin, workshop
-from .workshop import documents, retention
+from .workshop import documents, kb_client, retention
 
 # The workshop wizard: the Svelte SPA built into frontend/build (npm run build).
 WORKSHOP_SPA = os.getenv("WORKSHOP_SPA_DIR", "frontend/build")
 
-app = FastAPI(title="lamb-tool-template", docs_url=None, redoc_url=None)
+
+def _more_threads() -> None:
+    """Routes declared with `def`, and the blocking parts of the async ones
+    (kb-server calls, document conversion), run in anyio's thread pool, 40
+    threads by default. Model calls hold none any more (X5), but a slow
+    kb-server can still fill it; WORKSHOP_THREADS sets its size."""
+    try:
+        threads = int(os.getenv("WORKSHOP_THREADS", "100"))
+    except ValueError:
+        threads = 100
+    anyio.to_thread.current_default_thread_limiter().total_tokens = max(threads, 1)
+
+
+async def _daily() -> None:
+    """Retention (retention.daily): now, then once a day. Without
+    WORKSHOP_RETENTION_DAYS the sweep deletes no work, but expired sessions,
+    forgotten people and the kb-server deletions still pending are handled."""
+    while True:
+        try:
+            await asyncio.to_thread(retention.daily)
+        except Exception:  # a failed sweep must not stop the next one
+            logging.getLogger("workshop.retention").exception("retention sweep failed")
+        await asyncio.sleep(24 * 3600)
+
+
+@asynccontextmanager
+async def lifespan(app):
+    """Startup and shutdown (FastAPI's lifespan; on_event is deprecated)."""
+    hide_session_tokens()  # again, in case logging was configured after import
+    db.init_db()
+    # First-boot convenience: seed runtime settings from the environment if
+    # present. Once set via /admin, stored values win. See settings_store.
+    settings_store.seed_from_env()
+    _more_threads()
+    task = asyncio.create_task(_daily())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="taller-ia", docs_url=None, redoc_url=None, lifespan=lifespan)
 
 # --- session tokens out of logs and referrers (X10) ---------------------------------
 # The LTI launch redirects with ?session=<token> (the template's iframe-safe
@@ -108,50 +150,6 @@ class UploadLimit:
 app.add_middleware(UploadLimit)
 
 
-@app.on_event("startup")
-def _startup() -> None:
-    hide_session_tokens()  # again, in case logging was configured after import
-    db.init_db()
-    # First-boot convenience: seed runtime settings from the environment if
-    # present. Once set via /admin, stored values win. See settings_store.
-    settings_store.seed_from_env()
-
-
-@app.on_event("startup")
-async def _more_threads() -> None:
-    """Routes declared with `def`, and the blocking parts of the async ones
-    (kb-server calls, document conversion), run in anyio's thread pool, 40
-    threads by default. Model calls hold none any more (X5), but a slow
-    kb-server can still fill it; WORKSHOP_THREADS sets its size."""
-    try:
-        threads = int(os.getenv("WORKSHOP_THREADS", "100"))
-    except ValueError:
-        threads = 100
-    anyio.to_thread.current_default_thread_limiter().total_tokens = max(threads, 1)
-
-
-@app.on_event("startup")
-async def _start_retention() -> None:
-    """Opt-in data retention (WORKSHOP_RETENTION_DAYS): a sweep now, then
-    one a day. Without the variable the sweep does nothing. Deletions the
-    kb-server has not confirmed yet are retried either way."""
-    async def daily():
-        while True:
-            try:
-                await asyncio.to_thread(retention.daily)
-            except Exception:  # a failed sweep must not stop the next one
-                logging.getLogger("workshop.retention").exception("retention sweep failed")
-            await asyncio.sleep(24 * 3600)
-    app.state.retention_task = asyncio.create_task(daily())
-
-
-@app.on_event("shutdown")
-async def _stop_retention() -> None:
-    task = getattr(app.state, "retention_task", None)
-    if task:
-        task.cancel()
-
-
 @app.exception_handler(auth.ApiError)
 async def _api_error(request, e: auth.ApiError) -> JSONResponse:
     # The shape every workshop API error has: an English message the SPA can
@@ -160,8 +158,24 @@ async def _api_error(request, e: auth.ApiError) -> JSONResponse:
 
 
 @app.get("/healthz")
-def healthz() -> JSONResponse:
-    return JSONResponse({"status": "ok"})
+def healthz(deep: bool = False) -> JSONResponse:
+    """For the container's HEALTHCHECK: the database answers (X40). With
+    ?deep=1, also whether LAMB and the kb-server answer, for whoever runs the
+    tool; a 503 says which failed. A service not configured is not a failure
+    of the tool (the admin has not set it yet)."""
+    checks = {}
+    try:
+        with db.get_conn() as conn:
+            conn.execute("SELECT 1").fetchone()
+        checks["database"] = "ok"
+    except Exception as e:  # noqa: BLE001 - any failure is the answer
+        checks["database"] = f"failed: {type(e).__name__}"
+    if deep:
+        checks["lamb"] = lamb_client.ping()
+        checks["kb_server"] = kb_client.ping()
+    ok = all(v in ("ok", "not configured") for v in checks.values())
+    return JSONResponse({"status": "ok" if ok else "failing", "checks": checks},
+                        status_code=200 if ok else 503)
 
 
 app.include_router(admin.router)

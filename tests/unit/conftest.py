@@ -19,16 +19,21 @@ import pytest  # noqa: E402
 from app import db  # noqa: E402
 
 
+_tests_run = 0
+
+
 @pytest.fixture(autouse=True)
-def fresh_db():
-    """Each test gets an empty database at the current schema version."""
-    if os.path.exists(os.environ["TOOL_DB_PATH"]):
-        os.remove(os.environ["TOOL_DB_PATH"])
-    for suffix in ("-wal", "-shm"):
-        if os.path.exists(os.environ["TOOL_DB_PATH"] + suffix):
-            os.remove(os.environ["TOOL_DB_PATH"] + suffix)
+def fresh_db(monkeypatch):
+    """Each test gets an empty database at the current schema version, in a
+    file of its own: connections are kept per thread (db.get_conn, X40), and
+    on Windows a file another thread still has open cannot be deleted."""
+    global _tests_run
+    _tests_run += 1
+    from app import config
+    monkeypatch.setattr(config, "TOOL_DB_PATH", os.path.join(_tmp, f"tool-{_tests_run}.db"))
     db.init_db()
     yield
+    db.close()
 
 
 # --- helpers for the wizard API tests ----------------------------------------

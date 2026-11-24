@@ -1,94 +1,13 @@
 // src/lib/components/logic/workshopObservations.svelte.js
 /**
- * Per-step observation snapshots for the workshop wizard (D2).
+ * What the observability panel reads out of a frame: its rows, the budget,
+ * the receipts of earlier messages, the retrieval candidates (D1, D2, T17).
  *
- * Before this, the observation panel only had content once the student had
- * already chatted in step 5 — so steps 2, 3 and 4 showed nothing, and the panel
- * could not do its actual job ("look at what your assistant receives *now*").
- *
- * A snapshot is a small, JSON-serializable record:
- *
- *   { step: 2, kind: 'document', data: {...}, at: <epoch ms> }
- *
- * Kinds used by the wizard:
- *   - `document`      step 2: the document as it went into the context
- *   - `probe`         step 3: excerpts retrieved for the student's test question
- *   - `tools`         step 4: the tool definitions that will be sent
- *   - `chat_request`  step 5: the observability "request" frame
- *   - `chat_result`   step 5: the observability "result" frame
- *
- * Kept on `form.observations` for the page view; the server keeps the
- * traces themselves.
+ * The panel shows each step through `POST /workshop/api/preview`: the
+ * request the next message would make, from what the student has built so
+ * far. (The old branch's per-step snapshots, never wired up here, are gone,
+ * X37.)
  */
-
-/** @typedef {{step: number, kind: string, data: any, at: number}} Observation */
-
-/**
- * Append a snapshot, returning the new list (never mutates in place, so Svelte's
- * reactivity sees the change).
- *
- * @param {Array<Observation>} observations
- * @param {number} step
- * @param {string} kind
- * @param {any} data
- * @param {number} [now]
- * @returns {Array<Observation>}
- */
-export function recordObservation(observations, step, kind, data, now = Date.now()) {
-	return [...(observations || []), { step, kind, data, at: now }];
-}
-
-/**
- * Remove every snapshot of the given kinds, returning the new list.
- *
- * Used when the document is removed: its chunking facts and the probe results
- * describe a knowledge base that no longer exists, so keeping them would show
- * the student evidence for something they just deleted.
- *
- * @param {Array<Observation>} observations
- * @param {Array<string>} kinds
- * @returns {Array<Observation>}
- */
-export function dropObservations(observations, kinds) {
-	return (observations || []).filter((o) => !(o && kinds.includes(o.kind)));
-}
-
-/**
- * The most recent snapshot of a kind for a step, or null.
- *
- * @param {Array<Observation>} observations
- * @param {number} step
- * @param {string} [kind]
- * @returns {Observation | null}
- */
-export function latestObservation(observations, step, kind = '') {
-	const matches = (observations || []).filter(
-		(o) => o && o.step === step && (!kind || o.kind === kind)
-	);
-	return matches.length ? matches[matches.length - 1] : null;
-}
-
-/**
- * Every snapshot recorded for a step, in order.
- *
- * @param {Array<Observation>} observations
- * @param {number} step
- * @returns {Array<Observation>}
- */
-export function observationsForStep(observations, step) {
-	return (observations || []).filter((o) => o && o.step === step);
-}
-
-/**
- * Whether a step has anything to show in the panel.
- *
- * @param {Array<Observation>} observations
- * @param {number} step
- * @returns {boolean}
- */
-export function hasObservations(observations, step) {
-	return observationsForStep(observations, step).length > 0;
-}
 
 /**
  * Human-readable byte size (kept tiny on purpose — no dependency).

@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T28` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T29` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -608,6 +608,36 @@ with the tool's own principle that every call shows what it sent.
 - **No disabled sandbox row** in step 4 (X34): the tool is not offered
   (D7), so it is not shown either.
 
+### T29 — How the tool runs: not root, a real health check, kept connections
+
+2026-11-24, from the code review of 2026-11-14 (X37, X40).
+
+- **Not root** (X40). The image has a user `tool` (uid 10001). The
+  entrypoint (`docker/entrypoint.sh`) starts as root only to give it
+  `/srv/tool/data`, which a volume made by an earlier image, or by Docker,
+  owns as root; then it drops to `tool` with `setpriv` for good. Existing
+  development volumes and the AWS bind mount (T19) keep working.
+  `.gitattributes` keeps the script LF on a Windows checkout, and the
+  Dockerfile strips CRs anyway.
+- **`/healthz` checks the database** and answers 503 when it does not
+  answer; the image's `HEALTHCHECK` uses it. `?deep=1` also asks LAMB
+  (`/v1/models` with the key) and the kb-server, for whoever runs the tool;
+  a service not configured yet is not a failure. LAMB is not in the
+  HEALTHCHECK: a LAMB outage must not restart the tool.
+- **One database connection per thread, kept** (X40): about ten calls per
+  request each opened and closed their own (2,000 lookups: 1,040 ms, against
+  7 ms kept). Only the thread that owns a connection touches it, closing
+  included: closing another thread's connection mid-statement crashes the
+  process (seen in the tests while building this). Each `with get_conn()`
+  is still one transaction, rolled back on an error.
+- **Lifespan** instead of FastAPI's deprecated `on_event`.
+- **Dead code** (X37): the old branch's per-step snapshots (D2), the
+  `tool_messages` frame, `composeReflection` and `REFLECTION_QUESTIONS`
+  (T25), `kb_client.delete_file`, `MAX_COMPARISON_TURNS`; with them the 12
+  svelte-check errors of their tests, and the 2 of the feedback card's test,
+  so `npm run check` reports none. `ingest_file` and `ingestion_job` stay:
+  the KB contract test and `scripts/compare_embeddings.py` use them.
+
 ---
 
 ## Carried over from the old branch
@@ -620,7 +650,7 @@ than in the old branch.
 | ID | Old branch | Here |
 |---|---|---|
 | D1 | The panel updated only after the answer | The `observability` "request" frame is sent before LAMB is called. `POST /workshop/api/preview` shows what the next message would send in steps 1–4, without calling LAMB. |
-| D2 | The panel appeared only in step 5 | Per-step snapshots (`frontend/src/lib/components/logic/workshopObservations.svelte.js`): the document in step 2, the probe in step 3, the tools in step 4, the request and result in step 5. |
+| D2 | The panel appeared only in step 5 | ~~Per-step snapshots~~ (never wired up, removed 2026-11-24, X37). `POST /workshop/api/preview` builds, after every pause in typing, the request the next message would make, so the panel shows steps 1–4 as they are built (the document's size in step 2, the tools in step 4); step 3 also shows the probe's candidates, step 5 the request and the result. |
 | D3 | No way to compare with and without the knowledge base | The step 5 switch (T15) and `RagComparison`. **New conversation** (migration 3; only the current conversation is history) stops the "off" run from seeing the "on" answer; the comparison card warns when both runs are in the same conversation. |
 | D4 | "Teacher first" was only a label | A per-activity `teacher_first` setting: students land on `/waiting` until someone who launched the activity as an instructor has submitted their own run (`store.teacher_has_tried`). The old per-owner rules (C13) were not ported. |
 | D5 | Reflection was an empty text box | Three guided questions in step 6. The answers are stored as JSON in `reflections` and go into the feedback transcript. |

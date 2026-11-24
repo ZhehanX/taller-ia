@@ -73,11 +73,7 @@ export function createWorkshopFormState(state = {}) {
 			q3: answers.q3 ?? ''
 		},
 		/** @type {string | null} */
-		submittedAt: state.reflection?.submitted_at ?? null,
-
-		/** Per-step panel snapshots (workshopObservations.svelte.js). */
-		/** @type {Array<{step: number, kind: string, data: any, at?: number}>} */
-		observations: []
+		submittedAt: state.reflection?.submitted_at ?? null
 	});
 
 	return {

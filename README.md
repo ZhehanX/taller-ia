@@ -50,6 +50,10 @@ it `LAMB_API_KEY` here: that pre-seeds the LAMB key), and optionally
 (automatic deletion is off without it). The engine assistant and its context
 window are set on `/admin`.
 
+`GET /healthz` answers 503 when the database does not (the image's
+HEALTHCHECK uses it); `/healthz?deep=1` also asks LAMB and the kb-server.
+The container runs as the user `tool`, not root (T29).
+
 Load (decision T21): `WORKSHOP_MAX_MODEL_CALLS` (4; set it to the model
 server's `OLLAMA_NUM_PARALLEL`, 0 for no limit), `WORKSHOP_THREADS` (100),
 and the per-student limits `WORKSHOP_MESSAGES_PER_MINUTE` (6),

@@ -7,6 +7,7 @@ same tool without their resource_link ids colliding."""
 
 import os
 import sqlite3
+import threading
 import time
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -306,16 +307,42 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+# One connection per thread, kept (X40): a request made about ten calls, and
+# each opened and closed its own connection. Each thread has its own, as
+# sqlite3 wants, and only that thread ever touches it, closing included:
+# closing another thread's connection while it runs a statement crashes the
+# process. A connection is never shared, so a `with get_conn()` is still one
+# transaction: committed at the end, rolled back on an error. When the
+# database path changes (the tests use a new file each), a thread closes its
+# old connection and opens one to the new path; a thread that ends takes its
+# connection with it.
+_local = threading.local()
+
+
 @contextmanager
 def get_conn():
-    conn = sqlite3.connect(config.TOOL_DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
+    conn = getattr(_local, "conn", None)
+    if conn is None or getattr(_local, "path", None) != config.TOOL_DB_PATH:
+        if conn is not None:
+            conn.close()
+        conn = sqlite3.connect(config.TOOL_DB_PATH)
+        conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA foreign_keys = ON")
+        _local.conn, _local.path = conn, config.TOOL_DB_PATH
     try:
         yield conn
         conn.commit()
-    finally:
+    except BaseException:
+        conn.rollback()
+        raise
+
+
+def close() -> None:
+    """Close this thread's connection (the next get_conn opens a new one)."""
+    conn = getattr(_local, "conn", None)
+    if conn is not None:
         conn.close()
+    _local.conn = None
 
 
 def init_db() -> None:

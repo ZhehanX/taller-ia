@@ -77,7 +77,7 @@ describe('FormativeFeedback — suggested score is opt-in', () => {
 
 		// The values exist in the DOM (inside <details>) but the section is
 		// closed, so nothing numeric is shown until the student asks for it.
-		const totals = container.querySelector('[data-testid="score-details"]');
+		const totals = /** @type {HTMLElement} */ (container.querySelector('[data-testid="score-details"]'));
 		expect(totals).toBeInTheDocument();
 		expect(totals.hasAttribute('open')).toBe(false);
 
@@ -112,7 +112,7 @@ describe('FormativeFeedback — suggested score is opt-in', () => {
 		const details = /** @type {HTMLDetailsElement} */ (
 			container.querySelector('[data-testid="score-details"]')
 		);
-		await fireEvent.click(details.querySelector('summary'));
+		await fireEvent.click(/** @type {HTMLElement} */ (details.querySelector('summary')));
 		// The revealed block reads "Suggested: 9 / 10" (split across nodes)…
 		expect(details.textContent).toContain('9');
 		expect(details.textContent).toContain('10');

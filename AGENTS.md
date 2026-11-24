@@ -64,7 +64,7 @@ app/
     tools.py           calculator, kb_search
     kb_client.py       own kb-server client, KbServerRetriever (T8, T9, T15)
     ports.py           the replaceable interfaces (T5)
-    tokens.py          token estimates
+    tokens.py          token estimates (calibration set on /admin, T27)
     store.py           workshop data access
     evaluation.py      rubric-based formative feedback (step 6)
     retention.py       opt-in deletion, teacher purge, kb_trash retries
@@ -202,13 +202,11 @@ What to run:
 - Token counts are estimates (LAMB reports no usage for Ollama). The tiktoken
   file is baked into the Docker image; on the host it downloads on first use.
 
-## Known gaps (2026-10-24)
+## Known gaps (2026-10-24; reviewed 2026-11-24)
 
 - `activity_settings.steps_enabled` is stored, but nothing reads it.
 - Step 2's "Next" requires a document. A student can skip ahead with the
   step bar, and then step 3 has nothing to search.
-- `npm run check` reports errors in two test files copied from the old
-  branch. The source files are clean.
 - No CI.
 - Deployment and the pilot (Phase 9) wait on open questions. See
   [docs/decisions.md](docs/decisions.md#open-questions).

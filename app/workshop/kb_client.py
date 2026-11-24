@@ -73,6 +73,17 @@ def _call(method: str, path: str, what: str, ok=(200,), timeout: float = 30, **k
         raise KbError("The knowledge base server cannot be reached.", detail=str(e)) from e
 
 
+def ping() -> str:
+    """Whether the kb-server answers with the token (/healthz?deep=1)."""
+    if not configured():
+        return "not configured"
+    try:
+        _call("GET", "/collections", "listing collections", params={"limit": 1}, timeout=5)
+    except KbError as e:
+        return f"failed: {e}"
+    return "ok"
+
+
 # --- collections -------------------------------------------------------------------
 
 def student_collection_name(consumer_guid: str, resource_link_id: str, user_id: int) -> str:
@@ -137,7 +148,9 @@ def delete_collection(collection_id: int) -> bool:
 def ingest_file(collection_id: int, filename: str, content: bytes,
                 content_type: str = "application/octet-stream") -> dict:
     """Upload and start the (asynchronous) ingestion. Returns the
-    AddDocumentsResponse: `file_registry_id` doubles as the job id."""
+    AddDocumentsResponse: `file_registry_id` doubles as the job id. The tool
+    itself sends text (ingest_text); this is for the KB contract test and
+    scripts/compare_embeddings.py, with ingestion_job."""
     plugin = TEXT_PLUGIN if filename.lower().endswith(TEXT_EXTENSIONS) else CONVERT_PLUGIN
     return _ingest(collection_id, filename, content, content_type, plugin)
 
@@ -167,11 +180,6 @@ def ingestion_job(collection_id: int, job_id: int) -> dict:
 def list_files(collection_id: int) -> list[dict]:
     body = _call("GET", f"/collections/{collection_id}/files", "listing files")
     return body if isinstance(body, list) else (body or {}).get("items", [])
-
-
-def delete_file(collection_id: int, file_id: int) -> None:
-    _call("DELETE", f"/collections/{collection_id}/files/{file_id}", "deleting a file",
-          ok=(200, 204), timeout=60)
 
 
 # --- query -------------------------------------------------------------------------

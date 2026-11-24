@@ -119,6 +119,21 @@ def _async_http() -> httpx.AsyncClient:
     return httpx.AsyncClient(timeout=_TIMEOUT, transport=_TRANSPORT)
 
 
+def ping() -> str:
+    """Whether LAMB answers with this key (/healthz?deep=1): "ok", "not
+    configured", or what went wrong."""
+    try:
+        base, headers = _lamb()
+    except NotConfigured:
+        return "not configured"
+    try:
+        with httpx.Client(timeout=5, transport=_TRANSPORT) as client:
+            resp = client.get(f"{base}/v1/models", headers=headers)
+    except httpx.HTTPError as e:
+        return f"unreachable: {type(e).__name__}"
+    return "ok" if resp.status_code == 200 else f"HTTP {resp.status_code}"
+
+
 def _http_error(resp: httpx.Response) -> LambError:
     kind, message = _HTTP_ERRORS.get(
         resp.status_code, ("http_error", f"LAMB answered with HTTP {resp.status_code}."))
