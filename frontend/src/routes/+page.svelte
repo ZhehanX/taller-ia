@@ -19,7 +19,12 @@
 	import { onDestroy, onMount, tick } from 'svelte';
 	import { _, locale } from '$lib/i18n';
 	import { createWorkshopFormState, STEP_COUNT } from '$lib/components/logic/workshopFormState.svelte.js';
-	import { frameFromTrace, toolCallsSent } from '$lib/components/logic/workshopObservations.svelte.js';
+	import {
+		excerptsSent,
+		frameFromTrace,
+		toolCallsSent,
+		withResult
+	} from '$lib/components/logic/workshopObservations.svelte.js';
 	import WizardSteps from '$lib/components/WizardSteps.svelte';
 	import ObservabilityPanel from '$lib/components/ObservabilityPanel.svelte';
 	import LocaleSwitcher from '$lib/components/LocaleSwitcher.svelte';
@@ -61,7 +66,7 @@
 	 *                errorCode?: string, errorMessage?: string, hint?: string,
 	 *                retrieved?: number, conversation?: number,
 	 *                traceId?: number | null, tokens?: number | null, toolCalls?: number,
-	 *                frame?: any}>}
+	 *                frame?: any, finishReason?: string | null}>}
 	 *   role 'divider' marks the start of a new conversation. A student's
 	 *   message carries its request for the receipt (T17): `frame` once known
 	 *   (live, or loaded from `traceId`), `tokens` its estimated size,
@@ -210,7 +215,7 @@
 				toolCalls: t.tool_calls || 0
 			});
 			if (t.status === 'ok') {
-				out.push({ role: 'assistant', content: t.assistant || '' });
+				out.push({ role: 'assistant', content: t.assistant || '', finishReason: t.finish_reason || null });
 			} else if (t.status === 'error' && t.error !== 'aborted') {
 				out.push({ role: 'assistant', content: '', status: 'error', errorCode: t.error });
 			}
@@ -411,14 +416,18 @@
 			chatMessages = chatMessages.map((m, i) => (i === slot ? { ...m, ...patch } : m));
 		};
 		let answer = '';
+		/** The last "request" frame: the result frame only adds to it (X20). */
+		/** @type {any} */ let lastRequest = null;
 
 		await sendWorkshopChat(
 			{ api, message: text, ragMode, inputCap: form.inputCap },
 			{
-				onObservability: (/** @type {any} */ data) => {
+				onObservability: (/** @type {any} */ frame) => {
 					// Two frames per turn (D1): "request" before the model is
-					// called, "result" at the end.
+					// called (one per tool round), "result" at the end, which only
+					// adds who answered and why the answer ended (X20).
 					// The student's message keeps the latest of them for its receipt.
+					const data = frame?.phase === 'result' ? withResult(lastRequest, frame) : frame;
 					/** @type {Record<string, any>} */
 					const receipt = {
 						frame: data,
@@ -426,13 +435,16 @@
 						toolCalls: toolCallsSent(data)
 					};
 					if (data?.phase === 'request') {
+						lastRequest = data;
 						obsRequest = data;
-						if (data.round === 0) receipt.retrieved = (data.retrieved_sources || []).length;
+						if (data.round === 0) receipt.retrieved = excerptsSent(data);
 						waitingForModel = true;
 					} else {
 						// Sent and answered: the result frame now describes it.
 						obsData = data;
 						obsRequest = null;
+						// Cut off at the model's output limit (X18).
+						if (data?.finish_reason === 'length') update({ finishReason: 'length' });
 					}
 					chatMessages = chatMessages.map((m, i) => (i === slot - 1 ? { ...m, ...receipt } : m));
 				},
@@ -816,6 +828,11 @@
 												{m.content}
 											{/if}
 										</div>
+										{#if m.role === 'assistant' && m.finishReason === 'length'}
+											<p class="text-xs text-amber-700" data-testid="chat-cut-off">
+												{$_('workshop.answerCutOff', { default: 'Cut off: the model stopped at the most it may write in one answer.' })}
+											</p>
+										{/if}
 									{/if}
 									<!-- The receipt: what this message sent, opened in the panel (T17) -->
 									{#if m.role === 'user' && (m.frame || m.traceId) && !(streaming && i === chatMessages.length - 2)}

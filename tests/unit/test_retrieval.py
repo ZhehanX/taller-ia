@@ -204,7 +204,6 @@ def test_on_the_excerpts_replace_the_whole_document(client, lamb, kb):
     assert request["rag_mode"] == "on"
     assert [c["selected"] for c in request["retrieval"]["candidates"]] == [True, True, True, False]
     assert request["retrieval"]["query"] == "Què passa amb el vapor?"
-    assert [s["document_id"] for s in request["retrieved_sources"]] == ["aigua.md"] * 3
     turn = client.get("/workshop/api/state", headers=headers).json()["turns"][0]
     assert (turn["rag_mode"], turn["retrieved"]) == ("on", 3)
 

@@ -119,7 +119,8 @@ What to run:
 
 1. **The panel shows what was sent.** For every message, its trace segments
    joined equal its content. The panel's `request_body` is the payload as
-   sent. Text the tool adds is a `scaffold` segment. (T3)
+   sent, and the segments are slices of its messages (T22). Text the tool
+   adds is a `scaffold` segment. (T3)
 2. **LAMB receives only `model`, `messages`, `stream`**, and each message
    only `role` + `content`. LAMB drops anything else, `tools` included, so
    tool calls stay text the model writes. (T4)

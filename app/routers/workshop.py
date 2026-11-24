@@ -240,4 +240,8 @@ def trace(request: Request, trace_id: int):
     data = store.get_trace_for(trace_id, *service.scope(session))
     if data is None:
         return _error(404, "not_found", "No such trace.")
+    # LAMB's own error text (a 422 carries a traceback) is for the logs and
+    # the stored trace, not for the student (X9).
+    if isinstance(data.get("error"), dict):
+        data["error"].pop("detail", None)
     return data

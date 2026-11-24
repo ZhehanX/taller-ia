@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T21` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T22` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -421,6 +421,33 @@ running and the turn `pending`.
   included. Both are stored only when they finish, so each also runs one at
   a time per student. A 429 carries `reason` (`minute`, `day`, `feedback`,
   `running`) for the SPA to word.
+
+### T22 — The request is stored and sent once; segments are slices of it
+
+2026-11-24, from the code review of 2026-11-14 (X9, X18, X20).
+
+- **Format 2 of a trace** (X20). A trace carried the messages three times
+  (`messages`, every segment's `text`, `payload`) and the observability
+  frame six (plus the old branch's `system_instructions`, `user_input`,
+  `rag_context`, `retrieved_sources`, `final_llm_messages`): for an 83 KB
+  document, a 249 KB trace, a 499 KB stream per turn and a 249 KB preview
+  after every pause in typing. Now the payload is there once, exactly as
+  sent (`payload` in a stored trace, `request_body` in a frame), and each
+  segment is `start`/`end` in one of its messages, counted in UTF-16 code
+  units so the SPA's `String.slice` reads the same text Python wrote. The
+  segments of a message tile it, so "the segments joined are the message"
+  (T3) holds by construction; `assembler.segment_texts` and the SPA's
+  `segmentsOf` read both formats, because traces stored before this keep
+  their texts.
+- **The "result" frame only adds** who answered and why the answer ended;
+  the SPA merges it into the last "request" frame, which is the request
+  that was answered.
+- **`finish_reason`** (X18) is read from the stream, stored in the trace
+  and shown: "length" means the answer was cut off at the model's output
+  limit, which the chat and the panel now say.
+- **LAMB's own error text stays out of the student's copy** (X9): the
+  stored trace keeps `error.detail` (a 422 carries a traceback) for the
+  logs; `GET /traces/{id}` leaves it out.
 
 ---
 

@@ -86,6 +86,7 @@ class Completion:
 class Delta:
     content: str
     model: str | None
+    finish_reason: str | None = None  # only on the last piece (X18)
 
 
 _HTTP_ERRORS = {
@@ -211,13 +212,15 @@ async def stream(payload: dict) -> AsyncIterator[Delta]:
             if resp.status_code >= 400:
                 await resp.aread()
                 raise _http_error(resp)
-            head, model, decided = "", None, False
+            head, model, decided, finish = "", None, False, None
             chunks = _sse_chunks(resp)
             async for chunk in chunks:
                 model = chunk.get("model") or model
                 try:
-                    delta = chunk["choices"][0]["delta"].get("content")
-                except (KeyError, IndexError):
+                    choice = chunk["choices"][0]
+                    finish = choice.get("finish_reason") or finish
+                    delta = choice["delta"].get("content")
+                except (KeyError, IndexError, TypeError):
                     continue
                 if not delta:
                     continue
@@ -237,5 +240,8 @@ async def stream(payload: dict) -> AsyncIterator[Delta]:
                 if head == OLLAMA_ERROR:
                     raise model_error(head)
                 yield Delta(head, model)
+            if finish:
+                # Why the answer ended; "length" means it was cut off (X18).
+                yield Delta("", model, finish)
     except httpx.HTTPError as e:
         raise _transport_error(e) from e

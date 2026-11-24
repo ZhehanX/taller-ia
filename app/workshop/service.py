@@ -380,6 +380,7 @@ def turn_view(t) -> dict:
             "retrieved": t["retrieved"] if "retrieved" in t.keys() else 0,
             "tokens": t["tokens"] if "tokens" in t.keys() else None,
             "tool_calls": t["tool_calls"] if "tool_calls" in t.keys() else 0,
+            "finish_reason": t["finish_reason"] if "finish_reason" in t.keys() else None,
             "conversation": t["conversation"]}
 
 
@@ -477,6 +478,10 @@ async def _relay(trace, tools_on: bool, shown: list[str], out: _Reply):
     async with contextlib.aclosing(lamb_client.stream(trace.payload)) as stream:
         async for delta in stream:
             trace.model = delta.model or trace.model
+            if delta.finish_reason:
+                trace.finish_reason = delta.finish_reason
+            if not delta.content:
+                continue
             reply += delta.content
             if not tools_on:
                 shown.append(delta.content)

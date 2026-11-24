@@ -307,6 +307,12 @@
 						})}
 					</p>
 				{/if}
+				{#if resultFrame?.finish_reason === 'length' && current === resultFrame}
+					<!-- LAMB reported why the answer ended (X18) -->
+					<p class="text-xs text-amber-800" data-testid="panel-cut-off">
+						{$_('workshop.panelCutOff', { default: 'The answer ended because the model reached its length limit (finish_reason: length), not because it had finished.' })}
+					</p>
+				{/if}
 			</div>
 			<!-- A/B badge: which mode this turn ran in (D3) -->
 			{#if step === 5 && current && kbAvailable}

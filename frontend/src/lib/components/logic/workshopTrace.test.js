@@ -2,7 +2,15 @@
 // The panel's reading of the server trace (plan G4): its rows (T17), the
 // context budget, and a stored trace read back as a frame.
 import { describe, test, expect } from 'vitest';
-import { budgetSummary, contextRows, frameFromTrace, toolCallsSent } from './workshopObservations.svelte.js';
+import {
+	budgetSummary,
+	contextRows,
+	excerptsSent,
+	frameFromTrace,
+	segmentsOf,
+	toolCallsSent,
+	withResult
+} from './workshopObservations.svelte.js';
 
 /** A frame shaped like app/workshop/frames.py produces it. */
 const frame = {
@@ -176,7 +184,7 @@ describe('frameFromTrace (T17)', () => {
 		expect(frameFromTrace(trace, 'on')).toEqual({
 			phase: 'result', rag_mode: 'on', request_body: payload, model: 'qwen3.5:9b',
 			segments: frame.segments, tokens_estimated: 2100, tokenizer: frame.tokenizer,
-			budget: frame.budget, retrieval: null
+			budget: frame.budget, retrieval: null, finish_reason: null
 		});
 		expect(frameFromTrace(null)).toBeNull();
 	});
@@ -205,5 +213,44 @@ describe('toolCallsSent (T17)', () => {
 		expect(toolCallsSent(f)).toBe(2);
 		expect(toolCallsSent(frame)).toBe(0);
 		expect(toolCallsSent(null)).toBe(0);
+	});
+});
+
+describe('the request sent once (X20)', () => {
+	const content = 'Hola 👋, què és la fotosíntesi?';
+	const body = { model: 'lamb_assistant.2', stream: true, messages: [
+		{ role: 'system', content: 'Sigues breu.' }, { role: 'user', content }
+	] };
+	// What the server sends: slices in UTF-16 code units (the emoji is two).
+	const sliced = {
+		request_body: body,
+		segments: [
+			{ message: 0, role: 'system', source: 'instructions', start: 0, end: 12, tokens: 4, meta: {} },
+			{ message: 1, role: 'user', source: 'user', start: 0, end: content.length, tokens: 9, meta: {} }
+		]
+	};
+
+	test('segments are read out of the request body', () => {
+		expect(segmentsOf(sliced).map((s) => s.text)).toEqual(['Sigues breu.', content]);
+		const rows = contextRows(sliced);
+		expect(rows.map((r) => r.key)).toEqual(['instructions', 'user']);
+		expect(rows[1].text).toBe(content);
+	});
+
+	test('segments that carry their text keep it', () => {
+		expect(segmentsOf(frame).map((s) => s.text)).toEqual(frame.segments.map((s) => s.text));
+	});
+
+	test('the result frame adds who answered to the last request', () => {
+		const merged = withResult({ ...sliced, phase: 'request', round: 1 },
+			{ phase: 'result', model: 'qwen3.5:9b', finish_reason: 'length' });
+		expect(merged).toMatchObject({ phase: 'result', model: 'qwen3.5:9b', finish_reason: 'length', round: 1 });
+		expect(merged.request_body).toBe(body);
+	});
+
+	test('excerpts sent are the selected candidates', () => {
+		const retrieval = { candidates: [{ selected: true }, { selected: true }, { selected: false }] };
+		expect(excerptsSent({ retrieval })).toBe(2);
+		expect(excerptsSent({})).toBe(0);
 	});
 });

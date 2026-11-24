@@ -1,12 +1,16 @@
 """Server-sent event frames for the wizard (plan T6).
 
-Frame types are the old branch's, so its panel and chat service port with
-few changes: `observability`, `tool_event`, `tool_messages`, `error`, plus
-the OpenAI-style content chunks relayed from LAMB.
+Frame types: `observability`, `tool_event`, `queue` (waiting for a model
+slot, T21), `error`, plus the OpenAI-style content chunks relayed from LAMB.
 
-The observability frame keeps the old fields the panel reads and adds the
-trace (segments, budget, tokenizer). `request_body` is the payload exactly
-as sent to LAMB: the panel never reconstructs it."""
+The observability frame is the trace (assembler.Trace.to_dict): the payload
+exactly as sent to LAMB as `request_body`, and the segments as slices of its
+messages, with the budget and the retrieval. The panel never reconstructs
+the request. The old branch's copies of the same text (system_instructions,
+user_input, rag_context, retrieved_sources, final_llm_messages) are gone, and
+the "result" frame only adds what the answer told (who answered, why it
+ended) to the last "request" frame, which the SPA already has (X20: a turn's
+stream carried an 83 KB document six times)."""
 
 import json
 
@@ -14,37 +18,18 @@ from .assembler import Trace
 
 
 def observability(trace: Trace, phase: str, rag_mode: str) -> dict:
-    """phase: "request" (sent before calling LAMB, so the panel shows the input
-    while the model thinks) or "result" (after the answer, with the model
-    LAMB reported)."""
-    by_source: dict[str, list[str]] = {}
-    for s in trace.segments:
-        by_source.setdefault(s.source, []).append(s.text)
-    selected = [c for c in (trace.retrieval or {}).get("candidates", []) if c["selected"]]
-    return {
-        "type": "observability",
-        "data": {
-            "phase": phase,
-            "rag_mode": rag_mode,
-            "system_instructions": "".join(by_source.get("instructions", [])),
-            "user_input": "".join(by_source.get("user", [])),
-            "rag_context": "\n\n".join(c["text"] for c in selected),
-            "retrieved_sources": [
-                {"document_id": c["source"], "chunk_id": c["rank"], "similarity": c["score"],
-                 "content": c["text"][:500]} for c in selected],
-            "final_llm_messages": trace.messages,
-            "tools": [],  # the facade forwards no native tools (text protocol, T4)
-            "request_body": trace.payload,
-            "model": trace.model,
-            "segments": [
-                {"message": s.message, "role": s.role, "source": s.source, "text": s.text,
-                 "tokens": s.tokens, "meta": s.meta} for s in trace.segments],
-            "tokens_estimated": trace.tokens_estimated,
-            "tokenizer": trace.tokenizer,
-            "budget": trace.budget,
-            "retrieval": trace.retrieval,
-        },
-    }
+    """phase: "preview" (steps 1-4, nothing sent), "request" (sent before
+    calling LAMB, so the panel shows the input while the model thinks) or
+    "result" (after the answer: the model LAMB reported and why the answer
+    ended; the request is the last "request" frame's)."""
+    if phase == "result":
+        return {"type": "observability", "data": {
+            "phase": phase, "rag_mode": rag_mode, "model": trace.model,
+            "finish_reason": trace.finish_reason}}
+    data = trace.to_dict()
+    return {"type": "observability",
+            "data": {"phase": phase, "rag_mode": rag_mode, "request_body": data.pop("payload"),
+                     **data}}
 
 
 def error(message: str, kind: str = "internal_error", hint: str = "") -> dict:

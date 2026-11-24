@@ -9,7 +9,7 @@ import pytest
 from app import lamb_client, settings_store
 from app.workshop import frames
 from app.workshop.assembler import (LABELS, AssistantConfig, Budget, ContextOverflow,
-                                    Document, ToolRound, build)
+                                    Document, ToolRound, build, segment_texts)
 from app.workshop.ports import Chunk
 from app.workshop.tokens import TokenCounter
 
@@ -134,16 +134,51 @@ def test_panel_shows_the_bytes_that_are_sent(monkeypatch):
     assert json.loads(frames.sse(frame)[len("data: "):]) == frame
 
 
-def test_frame_keeps_the_old_panel_fields():
+def js_slice(text, start, end):
+    """What JavaScript's String.prototype.slice returns: UTF-16 code units."""
+    units = text.encode("utf-16-le")
+    return units[2 * start:2 * end].decode("utf-16-le")
+
+
+def test_the_frame_carries_the_request_once():
+    """X20: the payload as sent, and each segment as a slice of it."""
+    messages, trace = build(full_config(), HISTORY, "Pregunta amb emoji 👋 i accents: què?", CHUNKS)
+    trace.payload = lamb_client.make_payload("lamb_assistant.2", messages, stream=True)
+    data = frames.observability(trace, "request", "on")["data"]
+    assert data["request_body"] == trace.payload
+    for gone in ("system_instructions", "user_input", "rag_context", "retrieved_sources",
+                 "final_llm_messages", "messages", "payload"):
+        assert gone not in data
+    assert all("text" not in s for s in data["segments"])
+    # The segments of every message tile it: joined, they are the message (T3).
+    for i, m in enumerate(data["request_body"]["messages"]):
+        own = [s for s in data["segments"] if s["message"] == i]
+        assert own[0]["start"] == 0 and all(a["end"] == b["start"] for a, b in zip(own, own[1:]))
+        assert "".join(js_slice(m["content"], s["start"], s["end"]) for s in own) == m["content"]
+    assert segment_texts({"payload": data["request_body"], **data}) == [s.text for s in trace.segments]
+
+
+def test_the_frame_is_about_as_big_as_what_is_sent():
+    doc = "Paràgraf del document de l'alumne. " * 2400  # about 83 KB, as in the review
+    messages, trace = build(AssistantConfig(document=Document("apunts.md", doc)), [], "Resumeix")
+    trace.payload = lamb_client.make_payload("lamb_assistant.2", messages, stream=True)
+    frame = frames.sse(frames.observability(trace, "request", "off"))
+    stored = json.dumps(trace.to_dict(), ensure_ascii=False)
+    sent = len(lamb_client.encode_payload(trace.payload))
+    assert len(frame.encode()) < sent * 1.1 and len(stored.encode()) < sent * 1.1
+
+
+def test_the_result_frame_only_adds_what_the_answer_told():
     messages, trace = build(full_config(), HISTORY, "Pregunta", CHUNKS)
-    data = frames.observability(trace, "result", "on")["data"]
-    for key in ("system_instructions", "user_input", "rag_context", "retrieved_sources",
-                "final_llm_messages", "tools", "request_body", "phase", "rag_mode"):
-        assert key in data
-    assert data["system_instructions"] == "Respon sempre en català."
-    assert data["user_input"] == "Pregunta"
-    assert [s["document_id"] for s in data["retrieved_sources"]] == ["biologia.pdf"] * 2
-    assert data["final_llm_messages"] == messages
+    trace.model, trace.finish_reason = "qwen3.5:9b", "length"
+    assert frames.observability(trace, "result", "on")["data"] == {
+        "phase": "result", "rag_mode": "on", "model": "qwen3.5:9b", "finish_reason": "length"}
+
+
+def test_traces_stored_before_format_2_still_read():
+    old = {"messages": [{"role": "user", "content": "Hola"}],
+           "segments": [{"message": 0, "role": "user", "source": "user", "text": "Hola", "tokens": 1}]}
+    assert segment_texts(old) == ["Hola"]
 
 
 # --- budget (T14) -----------------------------------------------------------

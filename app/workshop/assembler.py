@@ -23,7 +23,14 @@ Layout:
 The context budget (T14) is enforced here: first the results of earlier tool
 rounds are replaced by a short note, oldest first (T16), then the document is
 cut, then the oldest exchanges are dropped; if the request still does not
-fit, ContextOverflow is raised. Every cut is recorded in the trace."""
+fit, ContextOverflow is raised. Every cut is recorded in the trace.
+
+Stored and sent to the panel (Trace.to_dict, X20), the request is there once:
+the payload exactly as sent, and each segment as a slice of one of its
+messages (`start`/`end` in UTF-16 code units, what JavaScript's slice
+counts). The segments of a message tile it, so the invariant above holds by
+construction. The trace used to carry the messages three times (messages,
+segment texts, payload): 249 KB for an 83 KB document."""
 
 from dataclasses import asdict, dataclass, field
 
@@ -110,9 +117,48 @@ class Trace:
     retrieval: dict | None = None
     payload: dict | None = None  # set by the caller: exactly what goes to LAMB
     model: str | None = None     # set from LAMB's answer: the model that replied
+    # Why the answer ended, as LAMB reported it: "length" means it was cut
+    # off at the model's output limit (X18).
+    finish_reason: str | None = None
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        """The trace as stored and as the panel gets it (format 2, X20)."""
+        ends: dict[int, int] = {}
+        segments = []
+        for s in self.segments:
+            start = ends.get(s.message, 0)
+            ends[s.message] = start + utf16_len(s.text)
+            segments.append({"message": s.message, "role": s.role, "source": s.source,
+                             "start": start, "end": ends[s.message], "tokens": s.tokens,
+                             "meta": s.meta})
+        data = {"format": 2, "payload": self.payload, "segments": segments,
+                "tokenizer": self.tokenizer, "tokens_estimated": self.tokens_estimated,
+                "budget": self.budget, "retrieval": self.retrieval, "model": self.model,
+                "finish_reason": self.finish_reason}
+        if self.payload is None:  # a trace nobody sent (tests): keep its messages
+            data["messages"] = self.messages
+        return data
+
+
+def utf16_len(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def trace_messages(data: dict) -> list[dict]:
+    """The messages of a stored trace (format 2 keeps them in the payload)."""
+    return (data.get("payload") or {}).get("messages") or data.get("messages") or []
+
+
+def segment_texts(data: dict) -> list[str]:
+    """The text of every segment of a stored trace, of either format."""
+    messages, out = trace_messages(data), []
+    for s in data.get("segments") or []:
+        if "text" in s:  # format 1, stored before 2026-11-24
+            out.append(s["text"])
+            continue
+        units = messages[s["message"]]["content"].encode("utf-16-le")
+        out.append(units[2 * s["start"]:2 * s["end"]].decode("utf-16-le"))
+    return out
 
 
 class ContextOverflow(Exception):

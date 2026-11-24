@@ -114,8 +114,46 @@ def test_chat_turn_frames_storage_and_history(client, lamb):
     trace = client.get(f"/workshop/api/traces/{turns[0]['trace_id']}", headers=headers).json()
     assert trace["payload"] == lamb["requests"][0] and trace["model"] == "qwen3.5:9b"
     # Each message's receipt in the chat shows its request's size (T17).
-    assert turns[0]["tokens"] == result["tokens_estimated"]
+    assert turns[0]["tokens"] == request["tokens_estimated"]
     assert turns[1]["tokens"] > turns[0]["tokens"], "the second request also carries the first exchange"
+
+
+def test_a_failed_turns_trace_keeps_lambs_own_error_text_from_the_student(client, lamb, monkeypatch):
+    """X9: LAMB's 422 carries a traceback; the stored trace keeps it for the
+    logs, the student's copy does not."""
+    import httpx
+    from app import lamb_client
+    traceback = 'Traceback (most recent call last):\n  File "/app/backend/main.py"'
+    monkeypatch.setattr(lamb_client, "_TRANSPORT", httpx.MockTransport(
+        lambda request: httpx.Response(422, json={"detail": traceback})))
+    headers, uid = launch()
+    out = frames_of(client.post("/workshop/api/chat", headers=headers, json={"message": "Hola"}))
+    assert out[-1]["data"]["type"] == "rejected"
+    tid = client.get("/workshop/api/state", headers=headers).json()["turns"][0]["trace_id"]
+    trace = client.get(f"/workshop/api/traces/{tid}", headers=headers).json()
+    assert trace["error"]["kind"] == "rejected" and "detail" not in trace["error"]
+    assert "Traceback" not in json.dumps(trace)
+    assert "Traceback" in store.LocalTrace().get(tid)["error"]["detail"], "kept for the logs"
+
+
+def test_an_answer_cut_off_at_the_length_limit_says_so(client, monkeypatch):
+    """X18: LAMB reports finish_reason "length" on the last chunk."""
+    import httpx
+    from app import lamb_client
+    settings_store.set_value("lamb_api_base", "http://lamb.test")
+    settings_store.set_value("lamb_api_key", "k")
+    settings_store.set_value("engine_model", ENGINE)
+    chunks = [{"model": "qwen3.5:9b", "choices": [{"index": 0, "delta": {"content": "La resposta s"}}]},
+              {"model": "qwen3.5:9b", "choices": [{"index": 0, "delta": {}, "finish_reason": "length"}]}]
+    body = "".join(f"data: {json.dumps(c)}\n\n" for c in chunks) + "data: [DONE]\n\n"
+    monkeypatch.setattr(lamb_client, "_TRANSPORT", httpx.MockTransport(lambda request: httpx.Response(
+        200, headers={"content-type": "text/event-stream"}, content=body.encode())))
+    headers, _ = launch()
+    out = frames_of(client.post("/workshop/api/chat", headers=headers, json={"message": "Explica"}))
+    result = [f for f in out if f != "[DONE]" and f.get("data", {}).get("phase") == "result"][0]
+    assert result["data"]["finish_reason"] == "length"
+    turn = client.get("/workshop/api/state", headers=headers).json()["turns"][0]
+    assert (turn["assistant"], turn["finish_reason"]) == ("La resposta s", "length")
 
 
 def test_ollama_error_is_an_error_turn_not_an_answer(client, lamb):

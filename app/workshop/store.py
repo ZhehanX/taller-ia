@@ -86,7 +86,8 @@ def get_turns(user_id: int, resource_link_id: str, consumer_guid: str, limit: in
     went into its prompt (read from its trace), for the A/B comparison, and
     for the chat's receipts (T17) `tokens`, the request's estimated size, and
     `tool_calls`, the calls of this turn's tool rounds the request carried
-    (calls resent as history are not counted)."""
+    (calls resent as history are not counted); `finish_reason`, why the
+    answer ended (X18)."""
     with get_conn() as conn:
         rows = conn.execute(
             """SELECT t.*, COALESCE((
@@ -96,6 +97,8 @@ def get_turns(user_id: int, resource_link_id: str, consumer_guid: str, limit: in
                ), 0) AS retrieved,
                (SELECT json_extract(tr.data, '$.tokens_estimated') FROM traces tr
                 WHERE tr.id = t.trace_id) AS tokens,
+               (SELECT json_extract(tr.data, '$.finish_reason') FROM traces tr
+                WHERE tr.id = t.trace_id) AS finish_reason,
                (SELECT COUNT(*) FROM traces tr, json_each(tr.data, '$.segments') AS s
                 WHERE tr.id = t.trace_id AND json_extract(s.value, '$.source') = 'tools'
                   AND json_extract(s.value, '$.meta.tool_round') = 'call') AS tool_calls

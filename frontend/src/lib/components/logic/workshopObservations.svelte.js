@@ -178,6 +178,48 @@ export const SYSTEM_ROWS = ['instructions', 'document', 'tools'];
  */
 
 /**
+ * A frame's segments, each with its text (X20). The server sends the request
+ * once, as `request_body`, and each segment as a slice of one of its
+ * messages: `start` and `end` count UTF-16 code units, which is what
+ * String.prototype.slice counts. Segments that carry their own `text`
+ * (traces stored before 2026-11-24, tests) keep it.
+ *
+ * @param {any} frame
+ * @returns {Array<any>}
+ */
+export function segmentsOf(frame) {
+	const messages = frame?.request_body?.messages || [];
+	return (frame?.segments || []).map((/** @type {any} */ s) =>
+		typeof s.text === 'string'
+			? s
+			: { ...s, text: (messages[s.message]?.content || '').slice(s.start, s.end) }
+	);
+}
+
+/**
+ * How many excerpts of the document a request carried (the selected
+ * retrieval candidates), for its receipt.
+ *
+ * @param {any} frame
+ * @returns {number}
+ */
+export function excerptsSent(frame) {
+	return (frame?.retrieval?.candidates || []).filter((/** @type {any} */ c) => c.selected).length;
+}
+
+/**
+ * The "result" frame only says what the answer told: who answered and why
+ * it ended. The request it answered is the last "request" frame (X20).
+ *
+ * @param {any} lastRequest
+ * @param {any} result
+ * @returns {any}
+ */
+export function withResult(lastRequest, result) {
+	return { ...(lastRequest || {}), ...result, phase: 'result' };
+}
+
+/**
  * @param {any} s - a trace segment
  * @param {number} excerptChars
  * @returns {Part}
@@ -215,7 +257,7 @@ function partOf(s, excerptChars) {
  */
 export function contextRows(frame, excerptChars = EXCERPT_CHARS) {
 	/** @type {Array<any>} */
-	const segments = frame?.segments || [];
+	const segments = segmentsOf(frame);
 	if (!segments.length) return [];
 	const system = segments.some((s) => s.message === 0 && s.role === 'system') ? 0 : -1;
 	// The student's message; a preview of an empty box has none, and then
@@ -341,7 +383,8 @@ export function budgetSummary(frame) {
  * A stored chat trace (`GET /traces/{id}`) as the "result" frame the panel
  * reads, so an earlier message's receipt opens what that request sent (T17).
  * The trace is what `frames.observability` was built from: the same
- * segments, budget and payload as sent.
+ * segments, budget and payload as sent (`payload` there, `request_body` in a
+ * frame).
  *
  * @param {any} trace
  * @param {string} [ragMode] - the turn's knowledge-base mode
@@ -358,7 +401,8 @@ export function frameFromTrace(trace, ragMode = 'off') {
 		tokens_estimated: trace.tokens_estimated,
 		tokenizer: trace.tokenizer,
 		budget: trace.budget,
-		retrieval: trace.retrieval || null
+		retrieval: trace.retrieval || null,
+		finish_reason: trace.finish_reason || null
 	};
 }
 
