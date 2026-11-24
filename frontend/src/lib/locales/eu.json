@@ -106,6 +106,7 @@
 		"probePanelHint": "ikusi panelean zatiak eta zenbaterainoko antzekotasuna duten.",
 		"probeQuestion": "Galdera: «{query}»",
 		"probing": "Berreskuratzen…",
+		"queued": "Ereduaren zain: {ahead, plural, one {mezu # dago} other {# mezu daude}} zurearen aurretik.",
 		"ragOffBadge": "Ezagutza-basea itzalita: dokumentu osoa",
 		"ragOnBadge": "Ezagutza-basea piztuta: zatiak bakarrik",
 		"rawRequest": "Eskaera JSON formatuan",

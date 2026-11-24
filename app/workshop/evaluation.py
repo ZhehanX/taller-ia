@@ -390,21 +390,39 @@ def _number(value):
 
 # --- running it ------------------------------------------------------------------
 
-def evaluate(user_id: int, resource_link_id: str, consumer_guid: str,
-             rubric: dict, model: str) -> dict:
-    """Run the rubric through the engine. Failures come back as status
-    "failed" with a message, never as an exception: a submission must not
-    fail because feedback could not be generated."""
+def prepare(user_id: int, resource_link_id: str, consumer_guid: str,
+            rubric: dict, model: str) -> dict:
+    """The request that runs the rubric through the engine, and its trace
+    so far. Blocking (the database); the model call is the caller's."""
     transcript = build_transcript(user_id, resource_link_id, consumer_guid)
     messages = [
         {"role": "system", "content": rubric_instructions(rubric) + build_evaluation_directive(rubric)},
         {"role": "user", "content": clamp_for_prompt(transcript)},
     ]
     payload = lamb_client.make_payload(model, messages, stream=False)
-    trace = {"messages": messages, "payload": payload, "rubric": rubric}
+    return {"payload": payload, "rubric": rubric,
+            "trace": {"messages": messages, "payload": payload, "rubric": rubric}}
+
+
+def evaluate(user_id: int, resource_link_id: str, consumer_guid: str,
+             rubric: dict, model: str) -> dict:
+    """prepare(), the model call and finish() in one blocking call."""
+    prepared = prepare(user_id, resource_link_id, consumer_guid, rubric, model)
     try:
-        completion = lamb_client.complete(payload)
+        completion = lamb_client.complete(prepared["payload"])
     except lamb_client.LambError as e:
+        completion = e
+    return finish(prepared, completion)
+
+
+def finish(prepared: dict, completion) -> dict:
+    """The result of a run, from the model's Completion or the LambError it
+    raised. Failures come back as status "failed" with a message, never as
+    an exception: a submission must not fail because feedback could not be
+    generated."""
+    rubric, trace = prepared["rubric"], prepared["trace"]
+    if isinstance(completion, lamb_client.LambError):
+        e = completion
         trace["error"] = {**e.to_dict(), "detail": e.detail}
         return {"status": "failed", "error_message": e.message, "hint": e.hint,
                 "criteria": [], "trace": trace, "model": None}

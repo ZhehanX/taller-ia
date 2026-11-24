@@ -34,6 +34,22 @@ describe('sendWorkshopChat', () => {
 		expect(api.chat).toHaveBeenLastCalledWith({ message: 'Hola', rag_mode: 'on', input_cap: 2000 }, undefined);
 	});
 
+	test('a queue frame says how many requests are ahead (X5)', async () => {
+		const api = apiWith(async () => streamOf([
+			sse({ type: 'observability', data: { phase: 'request' } }),
+			sse({ type: 'queue', data: { ahead: 2 } }),
+			sse({ choices: [{ index: 0, delta: { content: 'Hola' } }] }),
+			'data: [DONE]\n\n'
+		]));
+		/** @type {any[]} */
+		const events = [];
+		await sendWorkshopChat({ api, message: 'Hola' }, {
+			onQueue: (d) => events.push(['queue', d.ahead]),
+			onChunk: (c) => events.push(['chunk', c])
+		});
+		expect(events).toEqual([['queue', 2], ['chunk', 'Hola']]);
+	});
+
 	test('dispatches a full turn in order', async () => {
 		const api = apiWith(async () => streamOf([
 			sse({ type: 'observability', data: { phase: 'request' } }),

@@ -1,6 +1,7 @@
 """LAMB failures become LambError, including Ollama errors that LAMB wraps
 in a normal HTTP 200 answer (plan §0.1, v2.3)."""
 
+import asyncio
 import json
 
 import httpx
@@ -39,12 +40,39 @@ def use(monkeypatch, response, seen=None):
     def handler(request):
         if seen is not None:
             seen.append(request)
-        return response
+        # A fresh copy each time: a response read by one client cannot be
+        # streamed again by another.
+        return httpx.Response(response.status_code, headers=response.headers,
+                              content=response.content)
     monkeypatch.setattr(lamb_client, "_TRANSPORT", httpx.MockTransport(handler))
 
 
 PAYLOAD = lamb_client.make_payload("lamb_assistant.2", [{"role": "user", "content": "Hola"}], False)
 STREAM = lamb_client.make_payload("lamb_assistant.2", [{"role": "user", "content": "Hola"}], True)
+
+
+def collect(payload, shown=None):
+    """Run the async stream to the end (or to its error); `shown` gets each
+    piece as it arrives."""
+    async def run():
+        out = []
+        async for d in lamb_client.stream(payload):
+            out.append(d)
+            if shown is not None:
+                shown.append(d.content)
+        return out
+    return asyncio.run(run())
+
+
+def test_acomplete_is_complete_without_a_thread(monkeypatch):
+    seen = []
+    use(monkeypatch, answer("Hola!"), seen)
+    c = asyncio.run(lamb_client.acomplete(PAYLOAD))
+    assert (c.content, c.model, c.finish_reason) == ("Hola!", "qwen3.5:9b", "stop")
+    assert seen[0].content == lamb_client.encode_payload(PAYLOAD)
+    use(monkeypatch, answer(OVER_CONTEXT))
+    with pytest.raises(LambError):
+        asyncio.run(lamb_client.acomplete(PAYLOAD))
 
 
 def test_complete_returns_content_and_reported_model(monkeypatch):
@@ -81,7 +109,7 @@ def test_http_errors_are_mapped(monkeypatch, status, kind):
     traceback = 'Traceback (most recent call last):\n  File "/app/backend/main.py"'
     use(monkeypatch, httpx.Response(status, json={"detail": traceback}))
     for call, payload in ((lamb_client.complete, PAYLOAD),
-                          (lambda p: list(lamb_client.stream(p)), STREAM)):
+                          (collect, STREAM)):
         with pytest.raises(LambError) as e:
             call(payload)
         assert (e.value.kind, e.value.status) == (kind, status)
@@ -100,7 +128,7 @@ def test_unreachable(monkeypatch):
 
 def test_stream_yields_deltas_with_model(monkeypatch):
     use(monkeypatch, sse("La ", "fotosíntesi ", "és..."))
-    deltas = list(lamb_client.stream(STREAM))
+    deltas = collect(STREAM)
     assert "".join(d.content for d in deltas) == "La fotosíntesi és..."
     assert {d.model for d in deltas} == {"qwen3.5:9b"}
 
@@ -114,8 +142,7 @@ def test_stream_raises_before_showing_an_ollama_error(monkeypatch, deltas):
     use(monkeypatch, sse(*deltas))
     shown = []
     with pytest.raises(LambError) as e:
-        for d in lamb_client.stream(STREAM):
-            shown.append(d.content)
+        collect(STREAM, shown)
     assert shown == [], "nothing of the error text reaches the student"
     assert e.value.kind == "model_error"
     assert e.value.detail == "".join(deltas)
@@ -128,7 +155,7 @@ def test_stream_raises_before_showing_an_ollama_error(monkeypatch, deltas):
 ])
 def test_stream_passes_answers_that_only_look_alike(monkeypatch, deltas):
     use(monkeypatch, sse(*deltas))
-    assert "".join(d.content for d in lamb_client.stream(STREAM)) == "".join(deltas)
+    assert "".join(d.content for d in collect(STREAM)) == "".join(deltas)
 
 
 def test_ollama_error_text_later_in_an_answer_is_not_an_error(monkeypatch):
@@ -141,4 +168,6 @@ def test_payload_kind_is_checked():
     with pytest.raises(ValueError):
         lamb_client.complete(STREAM)
     with pytest.raises(ValueError):
-        list(lamb_client.stream(PAYLOAD))
+        collect(PAYLOAD)
+    with pytest.raises(ValueError):
+        asyncio.run(lamb_client.acomplete(STREAM))

@@ -11,6 +11,8 @@ import asyncio
 import logging
 import os
 
+import anyio
+
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +33,19 @@ def _startup() -> None:
     # First-boot convenience: seed runtime settings from the environment if
     # present. Once set via /admin, stored values win. See settings_store.
     settings_store.seed_from_env()
+
+
+@app.on_event("startup")
+async def _more_threads() -> None:
+    """Routes declared with `def`, and the blocking parts of the async ones
+    (kb-server calls, document conversion), run in anyio's thread pool, 40
+    threads by default. Model calls hold none any more (X5), but a slow
+    kb-server can still fill it; WORKSHOP_THREADS sets its size."""
+    try:
+        threads = int(os.getenv("WORKSHOP_THREADS", "100"))
+    except ValueError:
+        threads = 100
+    anyio.to_thread.current_default_thread_limiter().total_tokens = max(threads, 1)
 
 
 @app.on_event("startup")

@@ -50,6 +50,13 @@ it `LAMB_API_KEY` here: that pre-seeds the LAMB key), and optionally
 (automatic deletion is off without it). The engine assistant and its context
 window are set on `/admin`.
 
+Load (decision T21): `WORKSHOP_MAX_MODEL_CALLS` (4; set it to the model
+server's `OLLAMA_NUM_PARALLEL`, 0 for no limit), `WORKSHOP_THREADS` (100),
+and the per-student limits `WORKSHOP_MESSAGES_PER_MINUTE` (6),
+`WORKSHOP_MESSAGES_PER_DAY` (200), `WORKSHOP_FEEDBACK_PER_10_MINUTES` (3),
+`WORKSHOP_FEEDBACK_PER_DAY` (20), `WORKSHOP_PROBES_PER_MINUTE` (10),
+`WORKSHOP_PROBES_PER_DAY` (200); 0 turns a limit off.
+
 Tests:
 
 ```bash

@@ -379,10 +379,29 @@ def save_consent(user_id: int, resource_link_id: str, consumer_guid: str, versio
         )
 
 
-def turns_since(user_id: int, resource_link_id: str, consumer_guid: str, since_iso: str) -> int:
+def _count_since(sql: str, user_id: int, resource_link_id: str, consumer_guid: str,
+                 since_iso: str) -> int:
     with get_conn() as conn:
-        return conn.execute(
-            """SELECT COUNT(*) FROM turns WHERE user_id = ? AND resource_link_id = ?
-                 AND consumer_guid = ? AND created_at >= ?""",
-            (user_id, resource_link_id, consumer_guid, since_iso),
-        ).fetchone()[0]
+        return conn.execute(sql, (user_id, resource_link_id, consumer_guid, since_iso)).fetchone()[0]
+
+
+def turns_since(user_id: int, resource_link_id: str, consumer_guid: str, since_iso: str) -> int:
+    return _count_since(
+        """SELECT COUNT(*) FROM turns WHERE user_id = ? AND resource_link_id = ?
+             AND consumer_guid = ? AND created_at >= ?""",
+        user_id, resource_link_id, consumer_guid, since_iso)
+
+
+def feedback_since(user_id: int, resource_link_id: str, consumer_guid: str, since_iso: str) -> int:
+    """Feedback runs, failed ones included: each was a model call."""
+    return _count_since(
+        """SELECT COUNT(*) FROM feedback WHERE user_id = ? AND resource_link_id = ?
+             AND consumer_guid = ? AND created_at >= ?""",
+        user_id, resource_link_id, consumer_guid, since_iso)
+
+
+def probes_since(user_id: int, resource_link_id: str, consumer_guid: str, since_iso: str) -> int:
+    return _count_since(
+        """SELECT COUNT(*) FROM traces WHERE user_id = ? AND resource_link_id = ?
+             AND consumer_guid = ? AND kind = 'probe' AND created_at >= ?""",
+        user_id, resource_link_id, consumer_guid, since_iso)

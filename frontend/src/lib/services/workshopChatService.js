@@ -9,6 +9,8 @@
  *        phase "request" before the model is called, "result" at the end
  *   - `data: {"choices":[{"delta":{"content":"..."}}]}`   → answer text
  *   - `data: {"type":"tool_event","data":{...}}`           → tool timeline
+ *   - `data: {"type":"queue","data":{"ahead": n}}`          → waiting for a free
+ *        model slot, n requests ahead (X5); the answer follows when one frees
  *   - `data: {"type":"tool_messages","data":{"messages":[…]}}` → tool rounds
  *   - `data: {"type":"error","data":{message, type, hint}}` → the turn failed
  *   - `data: [DONE]`                                       → stream end
@@ -24,13 +26,14 @@
  * @param {(chunk: string) => void} [handlers.onChunk]
  * @param {(data: Object) => void} [handlers.onObservability]
  * @param {(evt: Object) => void} [handlers.onToolEvent]
+ * @param {(data: {ahead: number}) => void} [handlers.onQueue]
  * @param {(messages: Array<Object>) => void} [handlers.onToolMessages]
  * @param {() => void} [handlers.onDone]
  * @param {(msg: string, info: {code?: string, hint?: string, status?: number}) => void} [handlers.onError]
  * @param {AbortSignal} [signal]
  */
 export async function sendWorkshopChat({ api, message, ragMode = 'on', inputCap = null }, handlers = {}, signal) {
-	const { onChunk, onObservability, onToolEvent, onToolMessages, onDone, onError } = handlers;
+	const { onChunk, onObservability, onToolEvent, onQueue, onToolMessages, onDone, onError } = handlers;
 
 	let res;
 	try {
@@ -85,6 +88,8 @@ export async function sendWorkshopChat({ api, message, ragMode = 'on', inputCap 
 						if (onObservability) onObservability(data.data);
 					} else if (data.type === 'tool_event') {
 						if (onToolEvent) onToolEvent(data.data);
+					} else if (data.type === 'queue') {
+						if (onQueue) onQueue(data.data);
 					} else if (data.type === 'tool_messages') {
 						if (onToolMessages) onToolMessages(data.data?.messages || []);
 					} else if (data.type === 'error') {

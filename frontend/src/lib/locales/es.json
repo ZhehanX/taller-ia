@@ -106,6 +106,7 @@
 		"probePanelHint": "mira el panel para ver los fragmentos y lo parecidos que son.",
 		"probeQuestion": "Pregunta: «{query}»",
 		"probing": "Recuperando…",
+		"queued": "Esperando al modelo: {ahead, plural, one {hay # mensaje} other {hay # mensajes}} antes que el tuyo.",
 		"ragOffBadge": "Base de conocimiento desactivada: el documento entero",
 		"ragOnBadge": "Base de conocimiento activada: solo fragmentos",
 		"rawRequest": "La petición en JSON",

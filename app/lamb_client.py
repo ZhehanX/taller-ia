@@ -1,8 +1,10 @@
-"""Client for LAMB's OpenAI-compatible API.
+"""Client for LAMB's OpenAI-compatible API: the only code that talks to LAMB.
 
-Two calls are all this template needs:
-  - list_models(): populate the instructor's assistant picker.
-  - stream_chat(): relay a streamed completion to the student's browser.
+The workshop builds every request itself (plan T3), so this module only
+sends it and reads the answer:
+  - stream(): the chat turn, streamed, async (X6: a student's Stop closes
+    the connection to LAMB at once; a thread blocked in a sync read did not);
+  - acomplete() / complete(): non-streamed (formative feedback; tests).
 
 The LAMB API key lives here, server-side, and NEVER reaches the browser.
 Assistants are addressed by their model id, which LAMB shapes as
@@ -10,7 +12,7 @@ Assistants are addressed by their model id, which LAMB shapes as
 
 import json
 from dataclasses import dataclass
-from typing import Iterator
+from typing import AsyncIterator
 
 import httpx
 
@@ -27,48 +29,6 @@ def _lamb():
     if not base or not key:
         raise NotConfigured("LAMB URL and API key are not set — configure the tool at /admin.")
     return base.rstrip("/"), {"Authorization": f"Bearer {key}"}
-
-
-def list_models() -> list[dict]:
-    """Return [{id, name}] for the assistants this key may see."""
-    base, headers = _lamb()
-    url = f"{base}/v1/models"
-    resp = httpx.get(url, headers=headers, timeout=30)
-    resp.raise_for_status()
-    data = resp.json().get("data", [])
-    models = []
-    for m in data:
-        mid = m.get("id", "")
-        # LAMB's /v1/models exposes no display name — derive one from the id
-        # (strip the "lamb_assistant." prefix) so the picker reads cleanly.
-        display = m.get("name") or mid.replace("lamb_assistant.", "assistant ")
-        models.append({"id": mid, "name": display})
-    return models
-
-
-def stream_chat(model: str, messages: list[dict]) -> Iterator[str]:
-    """Yield assistant text deltas from a streamed chat completion.
-
-    Only model/messages/stream are sent — that is exactly what LAMB's
-    facade forwards today, and all a chatbot needs."""
-    base, headers = _lamb()
-    url = f"{base}/v1/chat/completions"
-    payload = {"model": model, "messages": messages, "stream": True}
-    with httpx.stream("POST", url, headers=headers, json=payload, timeout=120) as resp:
-        resp.raise_for_status()
-        for line in resp.iter_lines():
-            if not line or not line.startswith("data:"):
-                continue
-            data = line[len("data:"):].strip()
-            if data == "[DONE]":
-                break
-            try:
-                chunk = json.loads(data)
-                delta = chunk["choices"][0]["delta"].get("content")
-                if delta:
-                    yield delta
-            except (json.JSONDecodeError, KeyError, IndexError):
-                continue
 
 
 # --- workshop calls ------------------------------------------------------------
@@ -151,6 +111,10 @@ def _http() -> httpx.Client:
     return httpx.Client(timeout=_TIMEOUT, transport=_TRANSPORT)
 
 
+def _async_http() -> httpx.AsyncClient:
+    return httpx.AsyncClient(timeout=_TIMEOUT, transport=_TRANSPORT)
+
+
 def _http_error(resp: httpx.Response) -> LambError:
     kind, message = _HTTP_ERRORS.get(
         resp.status_code, ("http_error", f"LAMB answered with HTTP {resp.status_code}."))
@@ -181,16 +145,7 @@ def _transport_error(e: httpx.HTTPError) -> LambError:
     return LambError("unreachable", "The tool could not reach LAMB.", detail=str(e))
 
 
-def complete(payload: dict) -> Completion:
-    """Non-streamed completion (contract tests, formative feedback)."""
-    if payload.get("stream"):
-        raise ValueError("complete() needs a payload with stream=False")
-    url, headers, body = _request(payload)
-    try:
-        with _http() as client:
-            resp = client.post(url, content=body, headers=headers)
-    except httpx.HTTPError as e:
-        raise _transport_error(e) from e
+def _completion(resp: httpx.Response) -> Completion:
     if resp.status_code >= 400:
         raise _http_error(resp)
     data = resp.json()
@@ -201,8 +156,35 @@ def complete(payload: dict) -> Completion:
     return Completion(content, data.get("model"), choice.get("finish_reason"))
 
 
-def _sse_chunks(resp: httpx.Response) -> Iterator[dict]:
-    for line in resp.iter_lines():
+def complete(payload: dict) -> Completion:
+    """Non-streamed completion, blocking (contract and unit tests)."""
+    if payload.get("stream"):
+        raise ValueError("complete() needs a payload with stream=False")
+    url, headers, body = _request(payload)
+    try:
+        with _http() as client:
+            resp = client.post(url, content=body, headers=headers)
+    except httpx.HTTPError as e:
+        raise _transport_error(e) from e
+    return _completion(resp)
+
+
+async def acomplete(payload: dict) -> Completion:
+    """Non-streamed completion without holding a thread while the model
+    thinks (formative feedback, up to the read timeout; X5)."""
+    if payload.get("stream"):
+        raise ValueError("acomplete() needs a payload with stream=False")
+    url, headers, body = _request(payload)
+    try:
+        async with _async_http() as client:
+            resp = await client.post(url, content=body, headers=headers)
+    except httpx.HTTPError as e:
+        raise _transport_error(e) from e
+    return _completion(resp)
+
+
+async def _sse_chunks(resp: httpx.Response) -> AsyncIterator[dict]:
+    async for line in resp.aiter_lines():
         if not line.startswith("data:"):
             continue
         data = line[len("data:"):].strip()
@@ -214,23 +196,24 @@ def _sse_chunks(resp: httpx.Response) -> Iterator[dict]:
             continue
 
 
-def stream(payload: dict) -> Iterator[Delta]:
+async def stream(payload: dict) -> AsyncIterator[Delta]:
     """Streamed completion as Delta(content, model) pieces.
 
     The opening text is held back until it can no longer be the start of
     "[Ollama Error]", so an error is raised before any of it reaches the
-    student."""
+    student. Closing the iterator early (the student pressed Stop) closes
+    the connection to LAMB."""
     if not payload.get("stream"):
         raise ValueError("stream() needs a payload with stream=True")
     url, headers, body = _request(payload)
     try:
-        with _http() as client, client.stream("POST", url, content=body, headers=headers) as resp:
+        async with _async_http() as client,                 client.stream("POST", url, content=body, headers=headers) as resp:
             if resp.status_code >= 400:
-                resp.read()
+                await resp.aread()
                 raise _http_error(resp)
             head, model, decided = "", None, False
             chunks = _sse_chunks(resp)
-            for chunk in chunks:
+            async for chunk in chunks:
                 model = chunk.get("model") or model
                 try:
                     delta = chunk["choices"][0]["delta"].get("content")
@@ -245,8 +228,8 @@ def stream(payload: dict) -> Iterator[Delta]:
                 if OLLAMA_ERROR.startswith(head):
                     continue
                 if head.startswith(OLLAMA_ERROR):
-                    rest = "".join((c.get("choices") or [{}])[0].get("delta", {}).get("content") or ""
-                                   for c in chunks)
+                    rest = "".join([(c.get("choices") or [{}])[0].get("delta", {}).get("content") or ""
+                                    async for c in chunks])
                     raise model_error(head + rest)
                 decided = True
                 yield Delta(head, model)

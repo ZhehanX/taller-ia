@@ -99,7 +99,8 @@ async def upload_document(request: Request, file: UploadFile = File(...)):
     session = _consented(request)
     data = await file.read(documents.MAX_BYTES + 1)
     try:
-        text = documents.extract_text(file.filename or "", data)
+        # PDF / Word conversion takes seconds: not on the event loop (X4).
+        text = await run_in_threadpool(documents.extract_text, file.filename or "", data)
     except documents.DocumentError as e:
         return _error(413 if e.code == "too_large" else 422, e.code, e.message)
     scope = service.scope(session)
@@ -145,9 +146,10 @@ async def preview(request: Request):
     session = auth.workshop_session(request)
     body = await request.json() if await request.body() else {}
     try:
-        return service.preview(session, str(body.get("message") or ""),
-                               "off" if body.get("rag_mode") == "off" else "on",
-                               _input_cap(body))
+        # It asks the kb-server where the document stands: in a thread (X4).
+        return await run_in_threadpool(service.preview, session, str(body.get("message") or ""),
+                                       "off" if body.get("rag_mode") == "off" else "on",
+                                       _input_cap(body))
     except ContextOverflow as e:
         return _error(413, "context_overflow", str(e), needed=e.needed, limit=e.limit,
                       hint=service.overflow_hint(e))
@@ -162,9 +164,11 @@ async def probe(request: Request):
     if not query:
         return _error(400, "empty", "Empty question.")
     try:
-        return service.probe(session, query)
+        return await run_in_threadpool(service.probe, session, query)  # the kb-server (X4)
     except service.NotReady as e:
         return _error(409, "not_ready", str(e))
+    except service.RateLimited as e:
+        return _error(429, "rate_limited", str(e), reason=e.reason)
     except kb_client.KbError as e:
         return _error(502, "kb_unavailable", str(e))
 
@@ -178,11 +182,14 @@ async def chat(request: Request):
         return _error(400, "empty", "Empty message.")
     rag_mode = "off" if body.get("rag_mode") == "off" else "on"
     try:
-        stream = service.start_chat(session, message, rag_mode, _input_cap(body))
+        # The knowledge base search and the assembly block: in a thread (X4).
+        # The stream itself is async (service._chat_stream).
+        stream = await run_in_threadpool(service.start_chat, session, message, rag_mode,
+                                         _input_cap(body))
     except service.NotReady as e:
         return _error(409, "not_ready", str(e))
     except service.RateLimited as e:
-        return _error(429, "rate_limited", str(e))
+        return _error(429, "rate_limited", str(e), reason=e.reason)
     except ContextOverflow as e:
         return _error(413, "context_overflow",
                       "This message does not fit in what the model can read, even without "
@@ -212,17 +219,19 @@ async def save_reflection(request: Request):
 
 
 @router.post("/feedback")
-def feedback(request: Request):
+async def feedback(request: Request):
     """Step 6: formative feedback on the submitted work (a suggestion, never a
-    grade). Slow: one non-streamed call to the engine."""
+    grade). Slow: one non-streamed call to the engine, awaited (X5)."""
     session = _consented(request)
     reflection = store.get_reflection(*service.scope(session))
     if not reflection or not reflection.get("submitted_at"):
         return _error(409, "not_submitted", "Submit the workshop first.")
     try:
-        return service.formative_feedback(session)
+        return await service.formative_feedback(session)
     except service.NotReady as e:
         return _error(409, "not_ready", str(e))
+    except service.RateLimited as e:
+        return _error(429, "rate_limited", str(e), reason=e.reason)
 
 
 @router.get("/traces/{trace_id}")

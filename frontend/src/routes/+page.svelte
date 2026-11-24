@@ -78,6 +78,8 @@
 	let streaming = $state(false);
 	/** True between the request frame and the first answer chunk. */
 	let waitingForModel = $state(false);
+	/** Requests ahead of this one while it waits for a free model slot (X5), or 0. */
+	let queuedAhead = $state(0);
 	/** @type {AbortController | null} */
 	let abortController = null;
 	/** @type {any | null} */ let obsRequest = $state(null);
@@ -400,6 +402,7 @@
 		shownTurn = null; // the panel follows the message being sent
 		streaming = true;
 		waitingForModel = false;
+		queuedAhead = 0;
 		toolEvents = [];
 		abortController = new AbortController();
 
@@ -433,8 +436,12 @@
 					}
 					chatMessages = chatMessages.map((m, i) => (i === slot - 1 ? { ...m, ...receipt } : m));
 				},
+				onQueue: (/** @type {any} */ data) => {
+					queuedAhead = data?.ahead || 0;
+				},
 				onChunk: (chunk) => {
 					waitingForModel = false;
+					queuedAhead = 0;
 					answer += chunk;
 					update({ content: answer });
 				},
@@ -444,12 +451,14 @@
 				onDone: () => {
 					streaming = false;
 					waitingForModel = false;
+					queuedAhead = 0;
 					abortController = null;
 					form.turnsOk += 1;
 				},
 				onError: (msg, info) => {
 					streaming = false;
 					waitingForModel = false;
+					queuedAhead = 0;
 					abortController = null;
 					update({ content: answer, status: 'error', errorMessage: msg, hint: info?.hint || '' });
 					if (info?.code === SESSION_EXPIRED) fail({ code: SESSION_EXPIRED });
@@ -459,6 +468,7 @@
 		);
 		streaming = false;
 		waitingForModel = false;
+		queuedAhead = 0;
 	}
 
 	async function handleNewConversation() {
@@ -481,6 +491,7 @@
 		abortController?.abort();
 		streaming = false;
 		waitingForModel = false;
+		queuedAhead = 0;
 		abortController = null;
 	}
 
@@ -826,7 +837,14 @@
 								</div>
 								{/if}
 							{/each}
-							{#if waitingForModel}
+							{#if queuedAhead > 0}
+								<div class="text-xs text-amber-700 pl-1" data-testid="model-queued">
+									{$_('workshop.queued', {
+										values: { ahead: queuedAhead },
+										default: `Waiting for the model: ${queuedAhead} messages are ahead of yours.`
+									})}
+								</div>
+							{:else if waitingForModel}
 								<div class="text-xs text-gray-500 pl-1" data-testid="model-thinking">
 									{$_('workshop.modelThinking', { default: 'Sent. The model is thinking before it answers (its thinking is not passed on, only the answer)…' })}
 								</div>

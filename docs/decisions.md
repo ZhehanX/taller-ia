@@ -6,7 +6,7 @@ used here; read the entry before changing code that cites it.
 
 | ID in the code | Where it is here |
 |---|---|
-| `T1`–`T20` | [This tool's decisions](#this-tools-decisions) |
+| `T1`–`T21` | [This tool's decisions](#this-tools-decisions) |
 | `8A`, `8B`, `8C` | The retrieval options, under [T8](#t8--retrieval-runs-in-the-tools-own-lamb-kb-server) |
 | `D1`–`D7`, `C6`–`C20` | [Carried over from the old branch](#carried-over-from-the-old-branch) |
 | `plan §0.1`, `§1`, `§8` | [External facts](#external-facts) |
@@ -388,6 +388,39 @@ the knowledge base on, retrieval finding the part that was cut (T15).
 - **A launch without `user_id` is rejected** (X36) with a 400 that says
   why. LTI 1.1 only recommends `user_id`, but every such launch would share
   one user row and one student's work. Moodle always sends it.
+
+### T21 — Model calls are async, queued in the tool, and limited per student
+
+2026-11-24, from the code review of 2026-11-14 (X4–X7), where each was
+measured: a 3 s kb-server held every other request for 3–10 s, 45 students
+waiting for the model filled the 40 threads, and Stop left the call to LAMB
+running and the turn `pending`.
+
+- **Async streams** (X6, X5). `lamb_client.stream` and `acomplete` use
+  `httpx.AsyncClient`; the chat stream is an async generator. When the
+  student presses Stop the browser drops the connection, Starlette (ASGI
+  spec 2.3 under uvicorn) cancels the stream, the connection to LAMB is
+  closed and the turn is stored as `aborted`. Waiting for the model holds no
+  thread, and formative feedback awaits its call too.
+- **Blocking work in threads** (X4): the kb-server calls of `/preview`,
+  `/probe` and the chat's setup, a kb_search tool run, and document
+  conversion. The chat's database writes stay on the event loop: they take
+  milliseconds, and an await between storing the answer and marking the
+  turn finished could be cancelled half-way. The thread pool is 100
+  (`WORKSHOP_THREADS`) instead of anyio's 40.
+- **A queue in the tool** (X5): at most `WORKSHOP_MAX_MODEL_CALLS` (4)
+  requests at the model at once, chat and feedback together. LAMB's timeout
+  runs from when a request reaches it, so requests that queue inside Ollama
+  time out; here the wait does not count, and a `queue` frame tells the
+  student how many are ahead. Set it to `OLLAMA_NUM_PARALLEL`; 0 is no
+  limit. One process only: the limit is per tool process.
+- **Limits per student** (X7): feedback 3 per 10 minutes and 20 a day
+  (`WORKSHOP_FEEDBACK_PER_10_MINUTES`, `WORKSHOP_FEEDBACK_PER_DAY`), step-3
+  test questions 10 a minute and 200 a day (`WORKSHOP_PROBES_PER_MINUTE`,
+  `WORKSHOP_PROBES_PER_DAY`), counted from what they store, failed feedback
+  included. Both are stored only when they finish, so each also runs one at
+  a time per student. A 429 carries `reason` (`minute`, `day`, `feedback`,
+  `running`) for the SPA to word.
 
 ---
 

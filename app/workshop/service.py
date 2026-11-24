@@ -15,14 +15,27 @@ A failure (LambError, including the wrapped "[Ollama Error]" answers) ends
 the stream with an `error` frame and is stored as a failed turn, which never
 becomes history the model sees again.
 
+The stream is an async generator and LAMB is read with an async client (X6):
+when the student presses Stop the browser drops the connection, Starlette
+cancels the stream, the connection to LAMB is closed at once and the turn is
+stored as `aborted`. A sync generator ran in a thread that stayed blocked in
+LAMB's read until the model had finished, and was never closed. Waiting for
+the model then holds no thread either (X5), and at most
+WORKSHOP_MAX_MODEL_CALLS requests go to the model at once; the others wait
+in the tool, and the student is told (`queue` frame).
+
 The tool rounds become history for later turns too (T16): each call as the
 model wrote it and each result as it went back, then the model's last reply.
 The chat shows what the student saw, stored apart."""
 
+import asyncio
+import contextlib
 import json
 import logging
 import os
 from datetime import datetime, timedelta, timezone
+
+import anyio
 
 from .. import lamb_client, settings_store
 from ..lamb_client import LambError
@@ -52,8 +65,13 @@ class NotReady(Exception):
 
 
 class RateLimited(Exception):
-    """Too many messages: LAMB's facade checks no quota and Ollama records no
-    usage, so the tool limits each student itself (plan §8)."""
+    """Too many requests: LAMB's facade checks no quota and Ollama records no
+    usage, so the tool limits each student itself (plan §8). `reason` tells
+    the SPA which limit, so it can say it in the student's language."""
+
+    def __init__(self, message: str, reason: str):
+        super().__init__(message)
+        self.reason = reason
 
 
 def _limit(name: str, default: int) -> int:
@@ -63,17 +81,91 @@ def _limit(name: str, default: int) -> int:
         return default
 
 
-def check_rate(uid: int, rlid: str, guid: str) -> None:
+# What each kind of request may do per student, and how its use is counted:
+# chat messages are turns (stored when they start, so a turn in progress
+# counts); feedback runs and step-3 probes are counted from what they store.
+# Feedback is one full non-streamed model call, a probe one embedding (X7).
+_RATES = {
+    "chat": (store.turns_since, (
+        (timedelta(minutes=1), "WORKSHOP_MESSAGES_PER_MINUTE", 6, "minute",
+         "You are sending messages very fast. Wait a minute and try again."),
+        (timedelta(days=1), "WORKSHOP_MESSAGES_PER_DAY", 200, "day",
+         "You have reached today's message limit for this activity."))),
+    "feedback": (store.feedback_since, (
+        (timedelta(minutes=10), "WORKSHOP_FEEDBACK_PER_10_MINUTES", 3, "feedback",
+         "You have asked for feedback several times in a few minutes. Wait a few minutes and try again."),
+        (timedelta(days=1), "WORKSHOP_FEEDBACK_PER_DAY", 20, "day",
+         "You have reached today's feedback limit for this activity."))),
+    "probe": (store.probes_since, (
+        (timedelta(minutes=1), "WORKSHOP_PROBES_PER_MINUTE", 10, "minute",
+         "You are testing very fast. Wait a minute and try again."),
+        (timedelta(days=1), "WORKSHOP_PROBES_PER_DAY", 200, "day",
+         "You have reached today's limit of test questions for this activity."))),
+}
+
+
+def check_rate(uid: int, rlid: str, guid: str, kind: str = "chat") -> None:
+    count, windows = _RATES[kind]
     now = datetime.now(timezone.utc)
-    for window, env, default, message in (
-            (timedelta(minutes=1), "WORKSHOP_MESSAGES_PER_MINUTE", 6,
-             "You are sending messages very fast. Wait a minute and try again."),
-            (timedelta(days=1), "WORKSHOP_MESSAGES_PER_DAY", 200,
-             "You have reached today's message limit for this activity.")):
+    for window, env, default, reason, message in windows:
         limit = _limit(env, default)
         since = (now - window).isoformat(timespec="seconds")
-        if limit > 0 and store.turns_since(uid, rlid, guid, since) >= limit:
-            raise RateLimited(message)
+        if limit > 0 and count(uid, rlid, guid, since) >= limit:
+            raise RateLimited(message, reason)
+
+
+# Feedback and probes are stored only when they finish, so a student firing
+# several at once would pass check_rate with all of them: one at a time each.
+_running: set = set()
+
+
+@contextlib.contextmanager
+def one_at_a_time(kind: str, scope: tuple):
+    key = (kind, *scope)
+    if key in _running:
+        raise RateLimited("Wait for the previous one to finish.", "running")
+    _running.add(key)
+    try:
+        yield
+    finally:
+        _running.discard(key)
+
+
+class ModelSlots:
+    """At most WORKSHOP_MAX_MODEL_CALLS requests at the model at once (X5).
+
+    One Ollama answers a few requests at a time, and LAMB's timeout (120 s)
+    runs from when a request reaches it, so requests that queue inside
+    Ollama time out. They queue here instead, where the wait does not count,
+    and the student is told. Set it to the model server's parallelism
+    (OLLAMA_NUM_PARALLEL); 0 means no limit."""
+
+    def __init__(self):
+        self._semaphore = None
+        self._for = None
+        self.waiting = 0
+
+    def semaphore(self) -> asyncio.Semaphore | None:
+        limit = _limit("WORKSHOP_MAX_MODEL_CALLS", 4)
+        if limit <= 0:
+            return None
+        key = (asyncio.get_running_loop(), limit)
+        if self._for != key:  # a new event loop (tests), or a new limit
+            self._semaphore, self._for = asyncio.Semaphore(limit), key
+        return self._semaphore
+
+
+slots = ModelSlots()
+
+
+@contextlib.asynccontextmanager
+async def model_slot():
+    semaphore = slots.semaphore()
+    if semaphore is None:
+        yield
+        return
+    async with semaphore:
+        yield
 
 
 def has_consented(session) -> bool:
@@ -250,11 +342,13 @@ def probe(session, query_text: str) -> dict:
     """Step 3: what a test question retrieves from the student's document,
     every candidate included, without calling the model. Saved as a trace."""
     uid, rlid, guid = scope(session)
+    check_rate(uid, rlid, guid, "probe")
     kb = retriever(uid, rlid, guid)
     if kb is None:
         raise NotReady(_NOT_SEARCHABLE.get(kb_status(uid, rlid, guid)["status"],
                                            "Your document cannot be searched."))
-    chunks = kb.search(query_text, RETRIEVAL_K)
+    with one_at_a_time("probe", (uid, rlid, guid)):
+        chunks = kb.search(query_text, RETRIEVAL_K)
     result = {**kb.last, "results": [
         {"rank": c.rank, "similarity": c.score, "data": c.text, "source": c.source,
          "selected": c.selected, "meta": c.meta} for c in chunks]}
@@ -340,10 +434,12 @@ class _Turn:
 
 
 def start_chat(session, message: str, rag_mode: str, input_cap: int | None = None):
-    """Validate and assemble the first request; return the SSE generator.
+    """Validate and assemble the first request; return the SSE stream (an
+    async generator).
 
-    Raises NotReady or ContextOverflow before anything is streamed, so the
-    route can answer with a plain HTTP error."""
+    Blocking (the knowledge base search, the database): the route runs it in
+    a thread (X4). Raises NotReady, RateLimited or ContextOverflow before
+    anything is streamed, so the route can answer with a plain HTTP error."""
     check_rate(*scope(session))
     turn = _Turn(session, message, rag_mode, input_cap)
     trace = turn.request()
@@ -363,17 +459,23 @@ def _marker_prefix(text: str) -> int:
     return 0
 
 
-def _relay(trace, tools_on: bool, shown: list[str]):
-    """Forward one LAMB answer to the student; return (reply, call).
+class _Reply:
+    """What _relay read: the model's reply, and the call it ended with."""
+    text = ""
+    call = None
+
+
+async def _relay(trace, tools_on: bool, shown: list[str], out: _Reply):
+    """Forward one LAMB answer to the student, as SSE frames; leave the
+    reply and the call in `out`.
 
     With tools on, text that may be the start of a call is held back. Once a
     complete call is read the stream is closed (the model was told to stop
     there) and the reply is cut right after the call. An unfinished call is
     shown as text: the format was not followed (`malformed`)."""
     reply, held = "", ""
-    stream = lamb_client.stream(trace.payload)
-    try:
-        for delta in stream:
+    async with contextlib.aclosing(lamb_client.stream(trace.payload)) as stream:
+        async for delta in stream:
             trace.model = delta.model or trace.model
             reply += delta.content
             if not tools_on:
@@ -389,26 +491,51 @@ def _relay(trace, tools_on: bool, shown: list[str]):
                     held = held[at:]
                 call = protocol.find_call(held)
                 if call is not None:
-                    return reply[:len(reply) - len(held)] + held[:call.end], call
+                    out.text, out.call = reply[:len(reply) - len(held)] + held[:call.end], call
+                    return
                 continue
             keep = _marker_prefix(held)
             if len(held) > keep:
                 shown.append(held[:len(held) - keep])
                 yield _content(held[:len(held) - keep])
                 held = held[len(held) - keep:]
-    finally:
-        stream.close()
     if held and (call := protocol.find_call(held, at_end=True)) is not None:
-        return reply[:len(reply) - len(held)] + held[:call.end], call
+        out.text, out.call = reply[:len(reply) - len(held)] + held[:call.end], call
+        return
     if held:
         shown.append(held)
         yield _content(held)
         if CALL_MARKER in held:
             yield frames.sse({"type": "tool_event", "data": {"type": "tool_malformed"}})
-    return reply, None
+    out.text, out.call = reply, None
 
 
-def _chat_stream(turn: _Turn, turn_id: int, trace):
+async def _at_the_model(trace, tools_on: bool, shown: list[str], out: _Reply):
+    """_relay, once a model slot is free (X5). While the student waits for
+    one, a `queue` frame says how many requests are ahead."""
+    semaphore = slots.semaphore()
+    acquired = False
+    try:
+        if semaphore is not None:
+            if semaphore.locked():
+                yield frames.sse({"type": "queue", "data": {"ahead": slots.waiting + 1}})
+                slots.waiting += 1
+                try:
+                    await semaphore.acquire()
+                finally:
+                    slots.waiting -= 1
+            else:
+                await semaphore.acquire()
+            acquired = True
+        async with contextlib.aclosing(_relay(trace, tools_on, shown, out)) as relayed:
+            async for frame in relayed:
+                yield frame
+    finally:
+        if acquired:
+            semaphore.release()
+
+
+async def _chat_stream(turn: _Turn, turn_id: int, trace):
     uid, rlid, guid = turn.scope
     shown: list[str] = []
     finished = False
@@ -416,7 +543,8 @@ def _chat_stream(turn: _Turn, turn_id: int, trace):
     try:
         for round_no in range(MAX_TOOL_ROUNDS + 1):
             if round_no:
-                trace = turn.request()
+                # Assembly counts tokens, which takes a while for a long document.
+                trace = await anyio.to_thread.run_sync(turn.request)
                 if shown and not shown[-1].endswith("\n"):
                     # Keep the text before the call apart from what follows.
                     shown.append("\n\n")
@@ -425,12 +553,17 @@ def _chat_stream(turn: _Turn, turn_id: int, trace):
             frame["data"]["round"] = round_no
             yield frames.sse(frame)
             tools_on = turn.tools_on and round_no < MAX_TOOL_ROUNDS
-            reply, call = yield from _relay(trace, tools_on, shown)
+            out = _Reply()
+            async with contextlib.aclosing(_at_the_model(trace, tools_on, shown, out)) as relayed:
+                async for piece in relayed:
+                    yield piece
+            reply, call = out.text, out.call
             if call is None:
                 break
             yield frames.sse({"type": "tool_event", "data": {
                 "type": "tool", "name": call.name, "args": call.arguments, "round": round_no + 1}})
-            ok, result = run_tool(call.name, call.arguments, turn.kb)
+            # kb_search asks the kb-server: not on the event loop (X4).
+            ok, result = await anyio.to_thread.run_sync(run_tool, call.name, call.arguments, turn.kb)
             yield frames.sse({"type": "tool_event", "data": {
                 "type": "tool_done", "name": call.name, "success": ok, "result": result,
                 "round": round_no + 1}})
@@ -441,6 +574,9 @@ def _chat_stream(turn: _Turn, turn_id: int, trace):
         data = {**trace.to_dict(), "tool_rounds": rounds_log}
         sent = [{"name": log["name"], "call": r.call, "result": r.result}
                 for log, r in zip(rounds_log, turn.rounds)]
+        # The database writes stay on the event loop: they take milliseconds,
+        # and an await here could be cancelled between storing the answer and
+        # marking the turn finished.
         store.finish_turn(turn_id, answer, trace.model, traces.save(uid, rlid, guid, "chat", data),
                           sent, last_reply=reply)
         finished = True
@@ -465,10 +601,12 @@ def _chat_stream(turn: _Turn, turn_id: int, trace):
                                    overflow_hint(e)]))))
     finally:
         if not finished:
-            # The student pressed Stop (the client went away) or the server
-            # failed mid-answer: keep the turn, but out of the history.
+            # The student pressed Stop (the stream was cancelled or closed) or
+            # the server failed mid-answer: keep the turn, out of the history.
+            # No await here: the task may be cancelled.
             store.fail_turn(turn_id, "aborted",
-                            traces.save(uid, rlid, guid, "chat", trace.to_dict()))
+                            traces.save(uid, rlid, guid, "chat",
+                                        {**trace.to_dict(), "tool_rounds": rounds_log}))
 
 
 # --- step 6 --------------------------------------------------------------------------
@@ -479,13 +617,28 @@ def activity_rubric(resource_link_id: str, consumer_guid: str) -> dict:
     return evaluation.validate_rubric(saved or evaluation.DEFAULT_RUBRIC)
 
 
-def formative_feedback(session) -> dict:
+async def formative_feedback(session) -> dict:
     """Run the rubric on the student's work and store the result (never in
-    the gradebook). Returns what FormativeFeedback.svelte renders."""
+    the gradebook). Returns what FormativeFeedback.svelte renders.
+
+    The model call is awaited, so it holds no thread for its up to three
+    minutes (X5), and it takes a model slot like a chat turn. One at a time
+    per student, and limited like chat messages (X7)."""
     uid, rlid, guid = scope(session)
-    rubric = activity_rubric(rlid, guid)
-    result = evaluation.evaluate(uid, rlid, guid, rubric, engine_model())
-    trace_id = traces.save(uid, rlid, guid, "feedback", result.pop("trace"))
-    content = {"configured": True, **{k: v for k, v in result.items() if k != "model"}}
-    store.add_feedback(uid, rlid, guid, rubric, content, result.get("model"), trace_id)
+    with one_at_a_time("feedback", (uid, rlid, guid)):
+        await anyio.to_thread.run_sync(check_rate, uid, rlid, guid, "feedback")
+        rubric = await anyio.to_thread.run_sync(activity_rubric, rlid, guid)
+        prepared = await anyio.to_thread.run_sync(
+            evaluation.prepare, uid, rlid, guid, rubric, engine_model())
+        try:
+            async with model_slot():
+                completion = await lamb_client.acomplete(prepared["payload"])
+        except LambError as e:
+            completion = e
+        result = evaluation.finish(prepared, completion)
+        trace_id = await anyio.to_thread.run_sync(
+            traces.save, uid, rlid, guid, "feedback", result.pop("trace"))
+        content = {"configured": True, **{k: v for k, v in result.items() if k != "model"}}
+        await anyio.to_thread.run_sync(store.add_feedback, uid, rlid, guid, rubric, content,
+                                       result.get("model"), trace_id)
     return {**content, "model": result.get("model")}

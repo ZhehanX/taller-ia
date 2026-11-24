@@ -106,6 +106,7 @@
 		"probePanelHint": "see the panel for the excerpts and how similar they are.",
 		"probeQuestion": "Question: “{query}”",
 		"probing": "Retrieving…",
+		"queued": "Waiting for the model: {ahead, plural, one {# message is} other {# messages are}} ahead of yours.",
 		"ragOffBadge": "Knowledge base off: the whole document",
 		"ragOnBadge": "Knowledge base on: excerpts only",
 		"rawRequest": "The request as JSON",

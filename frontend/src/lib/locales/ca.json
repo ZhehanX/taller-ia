@@ -106,6 +106,7 @@
 		"probePanelHint": "mira el panell per veure els fragments i com de semblants són.",
 		"probeQuestion": "Pregunta: «{query}»",
 		"probing": "Recuperant…",
+		"queued": "Esperant el model: {ahead, plural, one {hi ha # missatge} other {hi ha # missatges}} abans del teu.",
 		"ragOffBadge": "Base de coneixement desactivada: el document sencer",
 		"ragOnBadge": "Base de coneixement activada: només fragments",
 		"rawRequest": "La petició en JSON",
