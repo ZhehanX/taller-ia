@@ -383,7 +383,7 @@ than in the old branch.
 | C6 | Wizard language chain | `?lang=` (added at launch from `launch_presentation_locale`) → `localStorage.lang` → browser language → `en`. A guess is applied without being saved. |
 | C7 | Minimal student shell | Title, activity name and the language switch; no navigation. The LMS provides the way back. |
 | C8, C20 | Versioned consent; ask again when it changes | `service.CONSENT_VERSION`. A new version asks every student again. There is no per-activity opt-out here. |
-| C9 | Retention by data category, with reminders | Simpler: off by default. With `WORKSHOP_RETENTION_DAYS`, a student's workshop data (assistant, document, conversation, traces, reflection, feedback, consent, KB collection) is deleted after that many days without use. A teacher can delete all student data of an activity at any time. Grades and enrollments are not touched. |
+| C9 | Retention by data category, with reminders | Simpler: off by default. With `WORKSHOP_RETENTION_DAYS`, a student's workshop data (assistant, document, conversation, traces, reflection, feedback, consent, KB collection) is deleted after that many days without use. A teacher can delete all student data of an activity at any time; "student" means enrolled by a student launch, so the teacher's own trial run stays and "teacher first" stays satisfied (2026-11-24, X12). Grades and enrollments are not touched. |
 | C17 | The consent page asked LAMB which model would answer | The tool cannot see how LAMB resolves the model, so the teacher writes the model note in setup (`consent_model_note`). |
 | C19 | Language switch in the student shell | en / es / ca / eu, saved to `localStorage.lang`. |
 

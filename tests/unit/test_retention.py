@@ -9,14 +9,21 @@ from app.workshop import kb_client, retention, store
 from conftest import launch  # noqa: E402
 
 
-def work(user, link="link-1", guid="lms.test"):
-    """A student who did a bit of everything."""
+def work(user, link="link-1", guid="lms.test", student=True):
+    """Someone who did a bit of everything, with the rows linked the way the
+    real flow links them: every turn and every feedback run has a trace (X1:
+    a fixture with feedback.trace_id NULL hid a foreign-key failure)."""
     scope = (user, link, guid)
+    if student:  # a student launch enrolls; a teacher launch does not
+        db.upsert_enrollment(user, link, guid, "", "")
     store.save_assistant(*scope, instructions="x", document_name="d.md", document_text="secret")
     t = store.start_turn(*scope, "Hola")
     store.finish_turn(t, "Bon dia", "m", store.LocalTrace().save(*scope, "chat", {}))
     store.save_reflection(*scope, {"q1": "x"}, submit=True)
-    store.add_feedback(*scope, {}, {"status": "completed"}, "m", None)
+    store.add_feedback(*scope, {}, {"status": "completed"}, "m",
+                       store.LocalTrace().save(*scope, "feedback", {}))
+    store.add_feedback(*scope, {}, {"status": "failed"}, None,
+                       store.LocalTrace().save(*scope, "feedback", {"error": {}}))
     store.save_consent(*scope, "v1")
     return scope
 
@@ -103,8 +110,24 @@ def test_a_kb_deletion_that_fails_is_retried(monkeypatch, fake_kb):
 
 
 def test_only_teachers_purge(client, fake_kb):
-    student, _ = launch()
+    student, uid = launch()
     assert client.post("/dashboard/purge", headers=student).status_code == 403
     teacher, _ = launch("Teacher", "t1", instructor=True)
+    work(uid)
     work(db.upsert_user("u9", "lms.test", "u9", "A", ""))
-    assert client.post("/dashboard/purge", headers=teacher).json() == {"students": 1}
+    r = client.post("/dashboard/purge", headers=teacher)
+    assert (r.status_code, r.json()) == (200, {"students": 2})
+
+
+def test_the_purge_keeps_the_teachers_own_trial(fake_kb):
+    """X12: a teacher is not enrolled, so their trial run is not student data,
+    and "teacher first" stays satisfied after the class is purged."""
+    student = work(db.upsert_user("u1", "lms.test", "u1", "A", ""))
+    teacher_id = db.upsert_user("t1", "lms.test", "t1", "Teacher", "")
+    from app import sessions
+    sessions.create_session(teacher_id, "link-1", "lms.test", True)
+    teacher = work(teacher_id, student=False)
+    assert store.teacher_has_tried("link-1", "lms.test")
+    assert retention.purge_activity("link-1", "lms.test") == {"students": 1}
+    assert not any(rows(student).values()) and all(rows(teacher).values())
+    assert store.teacher_has_tried("link-1", "lms.test")

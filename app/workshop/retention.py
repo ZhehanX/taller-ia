@@ -10,7 +10,9 @@ at startup and once a day — removes:
   records) once they have not used the activity for that many days.
 
 A teacher can also delete all student data of an activity at any time from
-the dashboard (purge_activity). Grades and LTI enrollment rows belong to the
+the dashboard (purge_activity). Only students are deleted, the people
+enrolled through a student launch: the teacher's own trial run stays, and
+with it "teacher first". Grades and LTI enrollment rows belong to the
 template's grade passback and are left alone.
 
 A collection is deleted in the kb-server through kb_trash: if the kb-server
@@ -28,7 +30,9 @@ from . import kb_client, store
 logger = logging.getLogger("workshop.retention")
 
 RETENTION_DAYS_ENV = "WORKSHOP_RETENTION_DAYS"
-_STUDENT_TABLES = ("turns", "traces", "reflections", "feedback", "consent", "student_assistant")
+# Deletion order matters: foreign keys are enforced (db.get_conn), and turns
+# and feedback both reference traces(id), so they go first.
+_STUDENT_TABLES = ("turns", "feedback", "traces", "reflections", "consent", "student_assistant")
 
 
 def retention_days() -> int | None:
@@ -81,13 +85,13 @@ def purge_student(user_id: int, resource_link_id: str, consumer_guid: str) -> No
 
 def purge_activity(resource_link_id: str, consumer_guid: str) -> dict:
     """Everything the workshop stored for an activity's students (the
-    teacher's "delete all student data")."""
+    teacher's "delete all student data"). Students are the users enrolled
+    by a student launch; a teacher is never enrolled, so their own trial run
+    is kept and "teacher first" stays satisfied."""
     with get_conn() as conn:
         users = [r[0] for r in conn.execute(
-            """SELECT DISTINCT user_id FROM student_assistant WHERE resource_link_id = ? AND consumer_guid = ?
-               UNION SELECT DISTINCT user_id FROM turns WHERE resource_link_id = ? AND consumer_guid = ?
-               UNION SELECT DISTINCT user_id FROM reflections WHERE resource_link_id = ? AND consumer_guid = ?""",
-            (resource_link_id, consumer_guid) * 3)]
+            "SELECT user_id FROM enrollments WHERE resource_link_id = ? AND consumer_guid = ?",
+            (resource_link_id, consumer_guid))]
     for uid in users:
         purge_student(uid, resource_link_id, consumer_guid)
     return {"students": len(users)}
