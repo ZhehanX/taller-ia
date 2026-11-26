@@ -362,6 +362,34 @@ would be the filler, not their own material. With a cap the requests get
 smaller, and a few pages are enough to see the document cut, and then, with
 the knowledge base on, retrieval finding the part that was cut (T15).
 
+### T19 — A test deployment on one AWS Lightsail instance
+
+The author's decision, 2026-11-23. It answers part of Q7 for a test
+deployment only; the pilot's servers are still open.
+
+Only the tool side is deployed: the tool, its kb-server, an Ollama with
+`bge-m3` for the kb-server's embeddings, and Caddy for HTTPS, all on one
+Lightsail instance (`medium_3_0`: 4 GB, 2 vCPU, 80 GB disk, USD 24 a month)
+in eu-north-1, the AWS project's only Region. LAMB and the chat model are
+an existing LAMB instance's (Q2), set on `/admin`. Files:
+`docker-compose.aws.yaml` and `deploy/Caddyfile`.
+
+- Embeddings run on the CPU. `bge-m3` stays the model (T8), so step 3's
+  results match development; a document is embedded once, on upload.
+- HTTPS with Caddy and an automatic certificate on the instance, not a
+  load balancer. The host name is `<static IP with dashes>.sslip.io` until
+  there is a real domain; changing it means changing `PUBLIC_BASE_URL` and
+  `SITE_ADDRESS` and registering the new launch URL in the LMS again.
+- Only Caddy publishes ports (80, 443). The tool's 8080 is dropped, and the
+  kb-server and Ollama publish nothing (T9). The instance firewall opens
+  22 only to the deploying machine and Lightsail's browser SSH.
+- SQLite stays on the instance's ext4 disk (`./data`), where WAL is safe.
+
+Why: cheapest option that keeps T8 and T9 as they are. An EC2 instance of
+the same size (t4g.large, 40 GB gp3, public IPv4) costs about USD 57 a month
+in eu-north-1 (Price List API, 2026-11-23); a GPU for the chat model would
+add USD 400 a month or more.
+
 ### T20 — Who a request acts for, and the template entry points removed
 
 2026-11-24, from the code review of 2026-11-14 (X2, X3, X11, X36).

@@ -1,0 +1,5 @@
+# HTTPS in front of the tool (T19). No `encode`: compressing would buffer the
+# chat's SSE stream. reverse_proxy flushes text/event-stream as it arrives.
+{$SITE_ADDRESS} {
+	reverse_proxy tool:8080
+}
