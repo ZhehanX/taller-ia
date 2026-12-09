@@ -85,6 +85,22 @@ describe('RagComparison — the A/B experiment made visible', () => {
 		expect(screen.getByText('q1')).toBeInTheDocument();
 		expect(screen.getByText('q2')).toBeInTheDocument();
 	});
+
+	test('R7: the answers are rendered as Markdown, as in the chat (T28)', () => {
+		const { container } = render(RagComparison, {
+			props: {
+				history: [
+					{ ragMode: 'on', question: 'q', sources: [], answer: '**Where:** the stroma.' },
+					{ ragMode: 'off', question: 'q', sources: [], answer: '* one\n* two' }
+				]
+			}
+		});
+		const on = screen.getByTestId('comparison-on');
+		expect(on.querySelector('strong')?.textContent).toBe('Where:');
+		expect(on.textContent).not.toContain('**');
+		expect(screen.getByTestId('comparison-off').querySelectorAll('li')).toHaveLength(2);
+		expect(container.innerHTML).not.toContain('<script');
+	});
 });
 
 describe('RagComparison — a clean comparison needs separate conversations', () => {

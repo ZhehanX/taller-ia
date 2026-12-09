@@ -10,6 +10,7 @@
 	// difference in what was sent.
 
 	import { _ } from '$lib/i18n';
+	import Markdown from './Markdown.svelte';
 	import { compareRagRuns } from './logic/workshopObservations.svelte.js';
 
 	/** @type {{ history?: Array<any> }} */
@@ -82,7 +83,12 @@
 										<p class="text-[10px] uppercase text-gray-500">
 											{$_('workshop.comparisonAnswers', { default: 'Answer' })}
 										</p>
-										<p class="text-sm text-gray-800 whitespace-pre-wrap">{column.run.answer || '—'}</p>
+										{#if column.run.answer}
+											<!-- The answer is the model's, rendered as in the chat (T28). -->
+											<div class="text-sm text-gray-800"><Markdown text={column.run.answer} /></div>
+										{:else}
+											<p class="text-sm text-gray-800">—</p>
+										{/if}
 									</div>
 								{:else}
 									<p class="text-xs text-gray-500 mt-2">

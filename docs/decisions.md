@@ -635,6 +635,10 @@ with the tool's own principle that every call shows what it sent.
   no longer sends the message.
 - **No disabled sandbox row** in step 4 (X34): the tool is not offered
   (D7), so it is not shown either.
+- **The comparison card renders the answers the same way** (2026-12-09).
+  `RagComparison` still printed them as plain text, so the step-5
+  comparison showed the asterisks the chat no longer shows; it now uses
+  `Markdown.svelte` too.
 - **The G4 end-to-end check reads the stored answer** (2026-12-09). With
   the chat rendering Markdown, its text is no longer the model's: in the
   debug twin's echo, `** %` in the calculator's description showed as
