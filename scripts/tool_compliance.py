@@ -17,6 +17,7 @@ Usage:
 """
 
 import argparse
+import asyncio
 import json
 import os
 import pathlib
@@ -68,14 +69,15 @@ def in_answer(text: str, expected: float) -> bool:
     return False
 
 
-def run(question: str, expected: float, n: int) -> dict:
+async def run(question: str, expected: float, n: int) -> dict:
     uid = db.upsert_user(f"student-{n}", "compliance", f"s{n}", "Student", "")
     db.save_activity("link", "compliance", "c", "c", "t", "unused", "", False, 3, uid)
     session = {"user_id": uid, "resource_link_id": "link", "consumer_guid": "compliance"}
     store.save_assistant(uid, "link", "compliance", instructions=INSTRUCTIONS, tools=["calculator"])
     started = time.time()
     events, answer, error = [], "", None
-    for raw in service.start_chat(session, question, "off"):
+    # The chat stream is an async generator since T21.
+    async for raw in service.start_chat(session, question, "off"):
         data = raw[len("data: "):].strip()
         if data == "[DONE]":
             break
@@ -119,7 +121,7 @@ def main():
 
     results = []
     for n, (question, expected) in enumerate(QUESTIONS, 1):
-        r = run(question, expected, n)
+        r = asyncio.run(run(question, expected, n))
         results.append(r)
         flags = "".join("Y" if r[k] else "-" for k in ("called", "correct", "answer_ok"))
         print(f"{n:2d} [{flags}] {r['seconds']:5.1f}s calls={r['calls']} answer={r['answer'][:70]!r}"
