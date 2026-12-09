@@ -85,6 +85,18 @@ def panel_request(page, testid: str = "panel-request") -> dict:
     return json.loads(raw)
 
 
+def last_answer_as_stored(page) -> str:
+    """The last answer as the tool received and stored it. The chat renders
+    answers as Markdown (T28), so its text is not the model's: "**" in an
+    echoed message becomes "*". The SPA keeps its session in sessionStorage."""
+    state = page.evaluate("""async () => {
+        const r = await fetch('/workshop/api/state', {credentials: 'omit',
+            headers: {'X-Session-Token': sessionStorage.getItem('workshop.session')}});
+        return r.json();
+    }""")
+    return state["turns"][-1]["assistant"]
+
+
 def main():
     # A debug-engine run used to leave the dev stack on the echoing engine.
     previous = current_engine() if ENGINE else ""
@@ -182,7 +194,8 @@ def run():
 
         if answer.startswith("Messages:"):
             # debug-bypass: the answer is what LAMB gave its connector.
-            echoed = json.loads(answer[len("Messages:"):answer.index("Body:")])
+            raw = last_answer_as_stored(page)
+            echoed = json.loads(raw[len("Messages:"):raw.index("Body:")])
             check("G4 end to end: LAMB received exactly what the panel showed",
                   echoed == sent["messages"], json.dumps(echoed, ensure_ascii=False)[:120])
 

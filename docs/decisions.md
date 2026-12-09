@@ -635,6 +635,13 @@ with the tool's own principle that every call shows what it sent.
   no longer sends the message.
 - **No disabled sandbox row** in step 4 (X34): the tool is not offered
   (D7), so it is not shown either.
+- **The G4 end-to-end check reads the stored answer** (2026-12-09). With
+  the chat rendering Markdown, its text is no longer the model's: in the
+  debug twin's echo, `** %` in the calculator's description showed as
+  `* %`, and `tests/e2e_workshop.py` failed G4 although LAMB had received
+  exactly the payload the panel showed (the stored answer and the stored
+  payload were compared directly). The test now takes the answer from
+  `GET /workshop/api/state`, as the tool received and stored it.
 
 ### T29 — How the tool runs: not root, a real health check, kept connections
 
