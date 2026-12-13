@@ -1,41 +1,67 @@
 {% extends "base.html" %}
-{% block title %}Dashboard — {{ activity['title'] if activity else '' }}{% endblock %}
+{% block title %}{{ t('dashboard.title') }} — {{ activity['title'] if activity else '' }}{% endblock %}
 {% block content %}
-  <h1>{{ activity['title'] if activity else 'Activity' }}</h1>
-  <p class="muted">Assistant: {{ activity['assistant_name'] if activity else '—' }}
-     · <a href="/setup?session={{ session_token }}">edit setup</a></p>
+  {% set q = '?session=' ~ session_token ~ '&lang=' ~ lang %}
+  <h1>{{ activity['title'] if activity else t('dashboard.title') }}</h1>
+  <p class="muted"><a href="/setup{{ q }}">{{ t('dashboard.edit_setup') }}</a>
+     · <a href="/workshop/{{ q }}">{{ t('dashboard.try_it') }}</a></p>
 
   <table class="roster">
     <thead>
-      <tr><th>Student</th><th>Turns</th><th>Proposed</th><th>Grade (0–10)</th><th>Feedback</th><th></th></tr>
+      <tr><th>{{ t('dashboard.student') }}</th><th>{{ t('dashboard.answered') }}</th><th>{{ t('dashboard.submitted') }}</th>
+          <th title="{{ t('dashboard.suggestion_title') }}">{{ t('dashboard.suggestion') }}*</th>
+          <th>{{ t('dashboard.grade') }}</th><th>{{ t('dashboard.comment') }}</th><th></th></tr>
     </thead>
     <tbody>
       {% for p in people %}
       <tr data-user="{{ p.user_id }}">
-        <td>{{ p.full_name or p.email or ('user ' ~ p.user_id) }}</td>
+        <td><a href="/dashboard/student/{{ p.user_id }}{{ q }}">{{ p.full_name or p.email or ('user ' ~ p.user_id) }}</a></td>
         <td>{{ p.user_turns }}</td>
-        <td>{{ '%.0f%%' % (p.proposed * 100) if p.proposed is not none else '—' }}</td>
+        <td>{{ p.submitted_at[:16].replace('T', ' ') if p.submitted_at else '—' }}</td>
+        <td>{{ p.suggested or '—' }}</td>
         <td><input class="score" type="number" min="0" max="10" step="0.5"
-              value="{{ p.score if p.score is not none else '' }}"></td>
+              value="{{ '%g' % (p.score * 10) if p.score is not none else '' }}"></td>
         <td><input class="feedback" value="{{ p.feedback or '' }}"></td>
         <td>
-          <button class="save">Save</button>
-          <span class="status">{{ 'sent' if p.sent_to_lms else '' }}</span>
+          <button class="save">{{ t('dashboard.save') }}</button>
+          <span class="status">{{ t('dashboard.sent') if p.sent_to_lms else '' }}</span>
         </td>
       </tr>
       {% endfor %}
     </tbody>
   </table>
 
+  <p class="muted">* {{ t('dashboard.suggestion_note') }}</p>
+
   {% if activity and activity['grading_enabled'] %}
-    <button id="send-all">Send saved grades to LMS</button>
+    <button id="send-all">{{ t('dashboard.send_all') }}</button>
     <p id="send-result" class="muted"></p>
   {% else %}
-    <p class="muted">Grade passback is disabled for this activity.</p>
+    <p class="muted">{{ t('dashboard.no_passback') }}</p>
   {% endif %}
+
+  <section class="card">
+    <h2>{{ t('dashboard.data') }}</h2>
+    <p class="muted">{{ t('dashboard.data_about') }}</p>
+    <button id="purge">{{ t('dashboard.purge') }}</button>
+    <p id="purge-result" class="muted"></p>
+  </section>
 
   <script>
     const token = {{ session_token|tojson }};
+    const text = {{ {
+      'purge_confirm': t('dashboard.purge_confirm'),
+      'purged': t('dashboard.purged'),
+      'saved': t('dashboard.saved'),
+      'sent_result': t('dashboard.sent_result'),
+    }|tojson }};
+    document.getElementById('purge').addEventListener('click', async () => {
+      if (!confirm(text.purge_confirm)) return;
+      const res = await fetch('/dashboard/purge', { method: 'POST', credentials: 'omit',
+                                                   headers: { 'X-Session-Token': token } });
+      const data = await res.json();
+      document.getElementById('purge-result').textContent = text.purged.replace('{students}', data.students);
+    });
     const hdr = { 'X-Session-Token': token, 'Content-Type': 'application/json' };
 
     document.querySelectorAll('tr[data-user]').forEach(row => {
@@ -43,21 +69,24 @@
         const score = row.querySelector('.score').value;
         if (score === '') return;
         // dashboard shows a 0–10 grade; the LMS wants 0–1.
-        await fetch('/grades/set', { method: 'POST', headers: hdr, body: JSON.stringify({
+        await fetch('/grades/set', { method: 'POST', headers: hdr, credentials: 'omit', body: JSON.stringify({
           user_id: row.dataset.user,
           score: parseFloat(score) / 10.0,
           feedback: row.querySelector('.feedback').value,
         })});
-        row.querySelector('.status').textContent = 'saved';
+        row.querySelector('.status').textContent = text.saved;
       });
     });
 
     const sendAll = document.getElementById('send-all');
     if (sendAll) sendAll.addEventListener('click', async () => {
-      const res = await fetch('/grades/send', { method: 'POST', headers: hdr });
+      const res = await fetch('/grades/send', { method: 'POST', headers: hdr, credentials: 'omit' });
       const data = await res.json();
-      document.getElementById('send-result').textContent =
-        `Sent ${data.sent}. Failed ${data.failed.length}.`;
+      const out = document.getElementById('send-result');
+      // data-sent / data-failed: what tests read, whatever the language.
+      out.dataset.sent = data.sent;
+      out.dataset.failed = data.failed.length;
+      out.textContent = text.sent_result.replace('{sent}', data.sent).replace('{failed}', data.failed.length);
     });
   </script>
 {% endblock %}

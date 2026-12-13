@@ -1,7 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Please wait{% endblock %}
+{% block title %}{{ t('waiting.title') }}{% endblock %}
 {% block content %}
-  <h1>Almost ready</h1>
-  <p>Your instructor hasn't finished setting up this activity yet.
-     Please check back a little later.</p>
+  <h1>{{ t('waiting.heading') }}</h1>
+  {% if reason == 'teacher_first' %}
+    <p>{{ t('waiting.teacher_first') }}</p>
+  {% else %}
+    <p>{{ t('waiting.not_configured') }}</p>
+  {% endif %}
+  <p class="muted">{{ t('waiting.again') }}</p>
 {% endblock %}

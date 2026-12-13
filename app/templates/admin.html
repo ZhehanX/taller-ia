@@ -42,6 +42,34 @@
              placeholder="{{ 'unchanged — leave blank to keep' if settings.lti_secret_set else 'not set' }}">
     </label>
 
+    <h2>Workshop engine</h2>
+    <p class="muted">The LAMB assistant the workshop sends every request to: a
+       published assistant with an empty system prompt, an empty prompt
+       template and <code>no_rag</code>, so that what the panel shows is what
+       the model receives. Not the <code>debug-bypass</code> twin used by the
+       contract tests.</p>
+    <label>Engine assistant (model id)
+      <input name="engine_model" value="{{ settings.engine_model }}"
+             placeholder="lamb_assistant.2">
+    </label>
+    <label>Engine context window (tokens)
+      <input name="engine_context_tokens" value="{{ settings.engine_context_tokens }}"
+             placeholder="32768">
+    </label>
+    <p class="muted">Token counts are estimates: tiktoken's o200k_base, times a factor
+       measured for the engine model with <code>scripts/calibrate_tokens.py</code>.
+       Blank: the calibration of qwen3.5:9b (1.15, one token per digit).
+       Measure again when the model changes.</p>
+    <label>Token factor (engine tokens per o200k token)
+      <input name="engine_token_factor" value="{{ settings.engine_token_factor }}"
+             placeholder="1.15">
+    </label>
+    <label class="row">
+      <input type="checkbox" name="engine_token_split_digits"
+        {{ '' if settings.engine_token_split_digits == '0' else 'checked' }}>
+      The model's tokenizer gives every digit its own token
+    </label>
+
     <button type="submit">Save</button>
   </form>
 {% endblock %}

@@ -1,0 +1,45 @@
+# AWS deployment (T19): one Lightsail instance runs the tool, its kb-server,
+# the embedding model and an HTTPS proxy. LAMB and the chat model are not
+# here; the LAMB base and key are set on /admin.
+#   docker compose -f docker-compose.yaml -f docker-compose.aws.yaml up -d --build
+# .env adds to the template's values: SITE_ADDRESS (the host name Caddy gets a
+# certificate for) and KB_EMBEDDINGS_ENDPOINT=http://ollama:11434.
+services:
+  tool:
+    # Only Caddy reaches the tool; the base file's 8080:8080 is dropped.
+    ports: !reset []
+
+  kb:
+    depends_on:
+      - ollama
+
+  # bge-m3 embeddings on the CPU for the kb-server (T8). Same version as the
+  # development host. Pull the model once: docker compose exec ollama ollama pull bge-m3
+  ollama:
+    image: ollama/ollama:0.40.17
+    restart: unless-stopped
+    volumes:
+      - ollama-models:/root/.ollama
+    # No ports: only the kb-server calls it.
+
+  # HTTPS with an automatic certificate. The session cookie is Secure and
+  # PUBLIC_BASE_URL must be the https URL the LMS sees (Q7).
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - tool
+
+volumes:
+  ollama-models:
+  caddy-data:
+  caddy-config:
